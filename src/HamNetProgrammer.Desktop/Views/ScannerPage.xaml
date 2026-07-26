@@ -86,10 +86,20 @@
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
 
-                            <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="12,10,12,8">
-                                <TextBlock Text="Local Library" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" VerticalAlignment="Center" />
-                                <TextBlock x:Name="LibraryResultCountText" FontSize="11" Foreground="#8896a0" VerticalAlignment="Center" />
-                            </StackPanel>
+                            <Grid Grid.Row="0" Margin="12,10,12,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
+                                    <TextBlock Text="Local Library" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="LibraryResultCountText" FontSize="11" Foreground="#8896a0" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <Button Content="Select All" FontSize="11" Padding="8,3" Click="OnLibrarySelectAllClicked" />
+                                    <Button Content="Clear" FontSize="11" Padding="8,3" Click="OnLibraryClearSelectionClicked" />
+                                </StackPanel>
+                            </Grid>
 
                             <StackPanel Grid.Row="1" Spacing="6" Margin="12,0,12,8">
                                 <TextBox x:Name="LibrarySearchNameBox" PlaceholderText="Name contains..." />
@@ -99,8 +109,8 @@
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <NumberBox Grid.Column="0" x:Name="LibraryMinMhzBox" Header="Min MHz" SpinButtonPlacementMode="Compact" PlaceholderText="any" />
-                                    <NumberBox Grid.Column="1" x:Name="LibraryMaxMhzBox" Header="Max MHz" SpinButtonPlacementMode="Compact" PlaceholderText="any" />
+                                    <NumberBox Grid.Column="0" x:Name="LibraryMinMhzBox" Header="Min MHz" SpinButtonPlacementMode="Inline" PlaceholderText="any" MinWidth="80" />
+                                    <NumberBox Grid.Column="1" x:Name="LibraryMaxMhzBox" Header="Max MHz" SpinButtonPlacementMode="Inline" PlaceholderText="any" MinWidth="80" />
                                     <Button Grid.Column="2" x:Name="LibrarySearchButton" Content="Search" Click="OnLibrarySearchClicked" VerticalAlignment="Bottom" />
                                 </Grid>
                             </StackPanel>
@@ -146,7 +156,8 @@
                          are "which bank does this land in". Also hosts Bank Presets, since saving/
                          loading a whole bank is really the same "which bank" operation. -->
                     <StackPanel Grid.Column="1" Spacing="10" VerticalAlignment="Top" Margin="0,44,0,0">
-                        <NumberBox x:Name="LibraryTargetBankBox" Header="Bank" Minimum="1" Maximum="10" Value="1" SpinButtonPlacementMode="Compact" />
+                        <TextBlock Text="Selected Library rows &#8594; this bank:" FontSize="11" Foreground="#8896a0" TextWrapping="Wrap" />
+                        <NumberBox x:Name="LibraryTargetBankBox" Header="Bank" Minimum="1" Maximum="10" Value="1" SpinButtonPlacementMode="Inline" MinWidth="100" HorizontalAlignment="Left" />
                         <Button x:Name="AddSelectedToBankButton" Content="Add to Radio &#8594;" Click="OnAddSelectedToBankClicked" HorizontalAlignment="Stretch"
                                 ToolTipService.ToolTip="Adds the selected Local Library rows into the free slots of this bank. Never overwrites an occupied slot, and skips anything already staged with the same name+frequency (so clicking twice doesn't duplicate)." />
                         <Button x:Name="RemoveSelectedButton" Content="&#8592; Remove" Click="OnRemoveSelectedClicked" HorizontalAlignment="Stretch"
@@ -162,9 +173,10 @@
                         <Button x:Name="DeletePresetButton" Content="Delete Preset" Click="OnDeletePresetClicked" HorizontalAlignment="Stretch" />
 
                         <Border BorderBrush="#2a3641" BorderThickness="0,1,0,0" Margin="0,4,0,0" />
-                        <NumberBox x:Name="MoveTargetBankBox" Header="Move to bank" Minimum="1" Maximum="10" Value="1" SpinButtonPlacementMode="Compact" />
-                        <Button x:Name="MoveSelectedButton" Content="Move Within Radio" Click="OnMoveSelectedClicked" HorizontalAlignment="Stretch"
-                                ToolTipService.ToolTip="Reassigns the selected Radio panel rows to a different bank." />
+                        <TextBlock Text="Selected Radio rows &#8594; this bank:" FontSize="11" Foreground="#8896a0" TextWrapping="Wrap" />
+                        <NumberBox x:Name="MoveTargetBankBox" Header="Move to bank" Minimum="1" Maximum="10" Value="1" SpinButtonPlacementMode="Inline" MinWidth="100" HorizontalAlignment="Left" />
+                        <Button x:Name="MoveSelectedButton" Content="Move Selected Here" Click="OnMoveSelectedClicked" HorizontalAlignment="Stretch"
+                                ToolTipService.ToolTip="Takes whichever rows are selected in the RADIO panel (not the library) and relocates them into the free slots of the bank number above, in order. Never overwrites an occupied slot - if there isn't room for all of them, it moves as many as fit and leaves the rest where they were." />
                     </StackPanel>
 
                     <!-- Radio panel: what's actually staged to be written - this IS the write
@@ -178,17 +190,27 @@
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
 
-                            <TextBlock Grid.Row="0" Text="Radio" FontSize="14" FontWeight="SemiBold" Foreground="#6bb0b8" Margin="12,10,12,4" />
+                            <Grid Grid.Row="0" Margin="12,10,12,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Radio" FontSize="14" FontWeight="SemiBold" Foreground="#6bb0b8" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <Button Content="Select All" FontSize="11" Padding="8,3" Click="OnPreviewSelectAllClicked" />
+                                    <Button Content="Clear" FontSize="11" Padding="8,3" Click="OnPreviewClearSelectionClicked" />
+                                </StackPanel>
+                            </Grid>
 
                             <Grid Grid.Row="1" ColumnSpacing="8" Margin="12,0,12,8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="110" />
+                                    <ColumnDefinition Width="150" />
                                 </Grid.ColumnDefinitions>
                                 <TextBox Grid.Column="0" x:Name="PreviewSearchBox" PlaceholderText="Find by name..." TextChanged="OnPreviewSearchChanged" />
                                 <NumberBox Grid.Column="1" x:Name="PreviewBankFilterBox" Header="" PlaceholderText="View bank" Minimum="1" Maximum="10"
-                                           SpinButtonPlacementMode="Compact" ValueChanged="OnPreviewBankFilterChanged"
-                                           ToolTipService.ToolTip="Pick a bank to see all 50 slots including empty ones, so you can see exactly where there's room. Leave blank to just list whatever's programmed across every bank." />
+                                           SpinButtonPlacementMode="Inline" ValueChanged="OnPreviewBankFilterChanged"
+                                           ToolTipService.ToolTip="Every bank you've touched already shows all 50 slots including empty gaps - this just narrows that down to one bank when several are active at once." />
                             </Grid>
 
                             <TextBlock Grid.Row="2" x:Name="ImportSummaryText" FontSize="11" Foreground="#8896a0" TextWrapping="Wrap" Margin="12,0,12,8"

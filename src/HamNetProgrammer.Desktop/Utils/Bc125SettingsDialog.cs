@@ -84,7 +84,7 @@ public static class Bc125SettingsDialog
         NumberBox LevelBox(double value, double min, double max) => new()
         {
             Value = value, Minimum = min, Maximum = max, SmallChange = 1,
-            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, Width = 120,
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, Width = 120,
         };
         var volumeBox = LevelBox(volume, 0, 15);
         var squelchBox = LevelBox(squelch, 0, 15);

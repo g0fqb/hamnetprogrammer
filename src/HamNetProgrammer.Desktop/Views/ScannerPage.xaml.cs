@@ -335,6 +335,22 @@ public sealed partial class ScannerPage : Page
         }
     }
 
+    private void OnLibrarySelectAllClicked(object sender, RoutedEventArgs e) => LibraryResultsListView.SelectAll();
+
+    private void OnLibraryClearSelectionClicked(object sender, RoutedEventArgs e) => LibraryResultsListView.SelectedItems.Clear();
+
+    // Skips "-- empty --" placeholder rows (from the bank gap view) - there's no underlying channel
+    // to move/remove for those, so selecting them would just be visual noise.
+    private void OnPreviewSelectAllClicked(object sender, RoutedEventArgs e)
+    {
+        PreviewListView.SelectedItems.Clear();
+        if (PreviewListView.ItemsSource is IEnumerable<ChannelPreviewRow> rows)
+            foreach (var row in rows.Where(r => r.Status != "empty"))
+                PreviewListView.SelectedItems.Add(row);
+    }
+
+    private void OnPreviewClearSelectionClicked(object sender, RoutedEventArgs e) => PreviewListView.SelectedItems.Clear();
+
     private void OnAddSelectedToBankClicked(object sender, RoutedEventArgs e)
     {
         var selected = LibraryResultsListView.SelectedItems.Cast<LibraryResultRow>().ToList();
@@ -531,38 +547,45 @@ public sealed partial class ScannerPage : Page
         new(index, "— empty —", "", "", "empty", EmptySlotBrush, EmptySlotBrush);
 
     /// <summary>
-    /// With no bank picked, lists whatever's actually in _importedChannels (populated slots only),
-    /// optionally narrowed by name - this is the general "what's staged/on the radio" browse view.
-    /// With a bank picked AND no name filter, instead lists all 50 slots for that bank including
-    /// empty ones as explicit "-- empty --" rows, so gaps left by Remove are visible rather than the
-    /// list just quietly closing up - the point being to see exactly which slot numbers are free
-    /// before deciding where new channels should land.
+    /// Typing a name filter always just lists matches - no point showing empty-slot placeholders
+    /// alongside a text search. With no name filter, the default (not just when a bank is explicitly
+    /// picked) is to show the FULL 50-slot layout, including empty "-- empty --" rows, for every
+    /// bank that's currently "in play" - has a staged channel, or has a pending delete left over
+    /// from the last Read (so fully clearing a bank via Remove doesn't make it disappear from view
+    /// before the delete is actually written). This is what makes a gap from Remove show up
+    /// immediately without any extra step - the earlier version only did this once you'd manually
+    /// typed a bank number into View Bank, which is exactly what looked like the list "closing up".
+    /// The View Bank box, when set, just narrows this down to one bank instead of every active one.
     /// </summary>
     private void ApplyPreviewFilter()
     {
         var nameFilter = PreviewSearchBox.Text;
-        var bank = double.IsNaN(PreviewBankFilterBox.Value) ? (int?)null : (int)PreviewBankFilterBox.Value;
+        var explicitBank = double.IsNaN(PreviewBankFilterBox.Value) ? (int?)null : (int)PreviewBankFilterBox.Value;
 
-        bool Matches(Bc125Channel ch) => string.IsNullOrWhiteSpace(nameFilter) || ch.Name.Contains(nameFilter, StringComparison.OrdinalIgnoreCase);
-
-        List<ChannelPreviewRow> rows;
-        if (bank is int b)
+        if (!string.IsNullOrWhiteSpace(nameFilter))
         {
-            var (first, last) = Bc125Banks.GetChannelRange(b);
-            var byIndex = _importedChannels.Where(c => c.Index >= first && c.Index <= last).ToDictionary(c => c.Index);
-            var showEmpties = string.IsNullOrWhiteSpace(nameFilter);
-            rows = [];
+            var matches = _importedChannels.Where(c =>
+                c.Name.Contains(nameFilter, StringComparison.OrdinalIgnoreCase) &&
+                (explicitBank is null || Bc125Banks.GetBankNumber(c.Index) == explicitBank));
+            PreviewListView.ItemsSource = matches.Select(BuildRow).ToList();
+            return;
+        }
+
+        var activeBanks = _importedChannels.Select(c => c.Index)
+            .Concat(_deviceSnapshotIndices)
+            .Select(Bc125Banks.GetBankNumber)
+            .Distinct()
+            .Where(b => explicitBank is null || b == explicitBank)
+            .OrderBy(b => b);
+
+        var byIndex = _importedChannels.ToDictionary(c => c.Index);
+        var rows = new List<ChannelPreviewRow>();
+        foreach (var bank in activeBanks)
+        {
+            var (first, last) = Bc125Banks.GetChannelRange(bank);
             for (var i = first; i <= last; i++)
-            {
-                if (byIndex.TryGetValue(i, out var ch)) { if (Matches(ch)) rows.Add(BuildRow(ch)); }
-                else if (showEmpties) rows.Add(BuildEmptyRow(i));
-            }
+                rows.Add(byIndex.TryGetValue(i, out var ch) ? BuildRow(ch) : BuildEmptyRow(i));
         }
-        else
-        {
-            rows = _importedChannels.Where(Matches).Select(BuildRow).ToList();
-        }
-
         PreviewListView.ItemsSource = rows;
     }
 
