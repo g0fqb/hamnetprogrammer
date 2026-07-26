@@ -307,20 +307,18 @@ public sealed partial class ScannerPage : Page
     private void OnLibrarySearchClicked(object sender, RoutedEventArgs e) => RunLibrarySearch();
 
     /// <summary>
-    /// Runs whatever's currently in the search fields - blank fields mean no filter on that
-    /// dimension, so with everything blank this returns the WHOLE library. Called on page load,
-    /// after every library import, and on an explicit Search click, so the panel always shows
-    /// something browsable rather than starting empty and looking broken until you type a query.
+    /// Runs whatever's currently in the name search box - blank means no filter, so with it blank
+    /// this returns the WHOLE library. Called on page load, after every library import, and on an
+    /// explicit Search click, so the panel always shows something browsable rather than starting
+    /// empty and looking broken until you type a query.
     /// </summary>
     private void RunLibrarySearch()
     {
         var nameFilter = LibrarySearchNameBox.Text;
-        long? minHz = double.IsNaN(LibraryMinMhzBox.Value) ? null : (long)Math.Round(LibraryMinMhzBox.Value * 1_000_000);
-        long? maxHz = double.IsNaN(LibraryMaxMhzBox.Value) ? null : (long)Math.Round(LibraryMaxMhzBox.Value * 1_000_000);
 
         try
         {
-            var results = Bc125LibraryDatabase.Search(_libraryDb, nameFilter, minHz, maxHz);
+            var results = Bc125LibraryDatabase.Search(_libraryDb, nameFilter, null, null);
             var total = Bc125LibraryDatabase.Count(_libraryDb);
             LibraryResultsListView.ItemsSource = results
                 .Select(r => new LibraryResultRow(r.Id, r.Name, r.FrequencyHz, r.Modulation, (r.FrequencyHz / 1_000_000.0).ToString("0.000000")))

@@ -101,19 +101,14 @@
                                 </StackPanel>
                             </Grid>
 
-                            <StackPanel Grid.Row="1" Spacing="6" Margin="12,0,12,8">
-                                <TextBox x:Name="LibrarySearchNameBox" PlaceholderText="Name contains..." />
-                                <Grid ColumnSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <NumberBox Grid.Column="0" x:Name="LibraryMinMhzBox" Header="Min MHz" SpinButtonPlacementMode="Inline" PlaceholderText="any" MinWidth="80" />
-                                    <NumberBox Grid.Column="1" x:Name="LibraryMaxMhzBox" Header="Max MHz" SpinButtonPlacementMode="Inline" PlaceholderText="any" MinWidth="80" />
-                                    <Button Grid.Column="2" x:Name="LibrarySearchButton" Content="Search" Click="OnLibrarySearchClicked" VerticalAlignment="Bottom" />
-                                </Grid>
-                            </StackPanel>
+                            <Grid Grid.Row="1" ColumnSpacing="8" Margin="12,0,12,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Grid.Column="0" x:Name="LibrarySearchNameBox" PlaceholderText="Name contains..." />
+                                <Button Grid.Column="1" x:Name="LibrarySearchButton" Content="Search" Click="OnLibrarySearchClicked" />
+                            </Grid>
 
                             <Grid Grid.Row="2">
                                 <Grid.RowDefinitions>
