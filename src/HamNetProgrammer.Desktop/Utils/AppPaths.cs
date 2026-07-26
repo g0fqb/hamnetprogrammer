@@ -21,6 +21,7 @@ public static class AppPaths
     }
 
     public static string CodeplugDbPath => EnsureParent(Path.Combine(DataRoot, "data", "codeplug.db"));
+    public static string Bc125LibraryDbPath => EnsureParent(Path.Combine(DataRoot, "data", "bc125_library.db"));
     public static string DumpsDirectory => EnsureDirectory(Path.Combine(DataRoot, "dumps"));
     public static string DiagnosticsDirectory => EnsureDirectory(Path.Combine(DataRoot, "diagnostics"));
 

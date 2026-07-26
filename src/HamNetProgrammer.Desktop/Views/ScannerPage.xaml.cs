@@ -1,0 +1,647 @@
+using System.IO.Ports;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using HamNetProgrammer.Core.Radios.Uniden;
+using HamNetProgrammer.Desktop.Utils;
+
+namespace HamNetProgrammer.Desktop.Views;
+
+public sealed partial class ScannerPage : Page
+{
+    private static readonly SolidColorBrush NotConnectedBrush = new(Microsoft.UI.ColorHelper.FromArgb(255, 0x5a, 0x65, 0x70));
+    private static readonly SolidColorBrush ConnectedBrush = new(Microsoft.UI.ColorHelper.FromArgb(255, 0x4c, 0xaf, 0x50));
+    private static readonly SolidColorBrush ErrorBrush = new(Microsoft.UI.ColorHelper.FromArgb(255, 0xe9, 0x45, 0x60));
+    private static readonly SolidColorBrush NeutralStatusBrush = new(Microsoft.UI.ColorHelper.FromArgb(255, 0x88, 0x96, 0xa0));
+    private static readonly SolidColorBrush SuccessStatusBrush = new(Microsoft.UI.ColorHelper.FromArgb(255, 0x6b, 0xb0, 0xb8));
+    private static readonly SolidColorBrush OnRadioBrush = new(Microsoft.UI.ColorHelper.FromArgb(255, 0x88, 0x96, 0xa0));
+    private static readonly SolidColorBrush NewStatusBrush = new(Microsoft.UI.ColorHelper.FromArgb(255, 0x4c, 0xaf, 0x50));
+    private static readonly SolidColorBrush NormalNameBrush = new(Microsoft.UI.ColorHelper.FromArgb(255, 0xdc, 0xe6, 0xea));
+    private static readonly SolidColorBrush EmptySlotBrush = new(Microsoft.UI.ColorHelper.FromArgb(255, 0x4a, 0x55, 0x60));
+
+    private sealed record ChannelPreviewRow(int Index, string Name, string FrequencyMHz, string Modulation, string Status, SolidColorBrush StatusColor, SolidColorBrush NameColor);
+    private sealed record LibraryResultRow(long Id, string Name, long FrequencyHz, Bc125Modulation Modulation, string FrequencyMHz);
+
+    private readonly DispatcherQueue _uiQueue;
+    private readonly Microsoft.Data.Sqlite.SqliteConnection _libraryDb;
+    private bool _operationInProgress;
+    private bool _connected;
+    private Bc125Transport? _radio;
+    private string? _connectedPort;
+    private List<Bc125Channel> _importedChannels = [];
+    // Indices confirmed present on the physical scanner as of the last Read from Scanner (or the
+    // last successful Write, which updates this to match) - NOT the same as _importedChannels'
+    // indices. The difference between the two is exactly what Write needs to reconcile: anything in
+    // this set but no longer in _importedChannels was removed locally and must be explicitly
+    // DCH-deleted on the radio, not just left alone - a scanner slot never clears itself just
+    // because your local list moved on.
+    private HashSet<int> _deviceSnapshotIndices = [];
+
+    public ScannerPage()
+    {
+        this.InitializeComponent();
+        // Same reasoning as RadioPage: without this, navigating away and back rebuilds the page,
+        // silently dropping the imported/staged channel list, library connection, and any open
+        // radio connection.
+        this.NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
+        _uiQueue = DispatcherQueue.GetForCurrentThread();
+        _libraryDb = Bc125LibraryDatabase.OpenOrCreate(AppPaths.Bc125LibraryDbPath);
+        RefreshPorts();
+        UpdateButtonStates();
+        RunLibrarySearch(); // shows the whole library by default - no need to search first to browse it
+        RefreshBankPresets();
+    }
+
+    private void OnRefreshClicked(object sender, RoutedEventArgs e) => RefreshPorts();
+
+    private void RefreshPorts()
+    {
+        var previouslySelected = PortComboBox.SelectedItem as string;
+        var ports = SerialPort.GetPortNames()
+            .OrderBy(p => int.TryParse(p.AsSpan(3), out var n) ? n : int.MaxValue)
+            .ToArray();
+        PortComboBox.ItemsSource = ports;
+        if (previouslySelected is not null && ports.Contains(previouslySelected))
+            PortComboBox.SelectedItem = previouslySelected;
+        else if (ports.Length > 0)
+            PortComboBox.SelectedIndex = 0;
+    }
+
+    private void OnPortSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_connected) return;
+        // Switching ports while connected invalidates the open session - close it rather than
+        // leaving a stale Bc125Transport pointed at a port that's no longer selected.
+        DisconnectRadio();
+        SetConnectionStatus(false, "Not connected.");
+    }
+
+    private string? SelectedPort => PortComboBox.SelectedItem as string;
+
+    private void Log(string message)
+    {
+        _uiQueue.TryEnqueue(() =>
+        {
+            LogText.Text += (LogText.Text.Length > 0 ? "\n" : "") + message;
+            LogScrollViewer.ChangeView(null, LogScrollViewer.ScrollableHeight, null);
+        });
+    }
+
+    private void UpdateButtonStates()
+    {
+        _uiQueue.TryEnqueue(() =>
+        {
+            var enabled = !_operationInProgress;
+            var pendingDeletes = _deviceSnapshotIndices.Except(_importedChannels.Select(c => c.Index)).Any();
+            ConnectButton.IsEnabled = enabled && !_connected;
+            DisconnectButton.IsEnabled = enabled && _connected;
+            SettingsButton.IsEnabled = enabled && _connected;
+            ReadFromScannerButton.IsEnabled = enabled && _connected;
+            RefreshButton.IsEnabled = enabled;
+            ImportToLibraryButton.IsEnabled = enabled;
+            LibrarySearchButton.IsEnabled = enabled;
+            AddSelectedToBankButton.IsEnabled = enabled;
+            MoveSelectedButton.IsEnabled = enabled;
+            RemoveSelectedButton.IsEnabled = enabled;
+            LoadPresetButton.IsEnabled = enabled;
+            SaveBankAsPresetButton.IsEnabled = enabled;
+            DeletePresetButton.IsEnabled = enabled;
+            WriteButton.IsEnabled = enabled && _connected && (_importedChannels.Count > 0 || pendingDeletes);
+        });
+    }
+
+    private void SetBusy(bool busy, string status = "")
+    {
+        _operationInProgress = busy;
+        UpdateButtonStates();
+        _uiQueue.TryEnqueue(() =>
+        {
+            if (busy)
+            {
+                OperationProgressBar.IsIndeterminate = true;
+                OperationStatusText.Text = status;
+                OperationStatusText.Foreground = NeutralStatusBrush;
+            }
+        });
+    }
+
+    private void SetProgress(long current, long total, string status)
+    {
+        _uiQueue.TryEnqueue(() =>
+        {
+            OperationProgressBar.IsIndeterminate = false;
+            OperationProgressBar.Maximum = Math.Max(total, 1);
+            OperationProgressBar.Value = Math.Min(current, OperationProgressBar.Maximum);
+            OperationStatusText.Text = status;
+            OperationStatusText.Foreground = NeutralStatusBrush;
+        });
+    }
+
+    private void SetComplete(bool success, string message)
+    {
+        _uiQueue.TryEnqueue(() =>
+        {
+            OperationProgressBar.IsIndeterminate = false;
+            OperationProgressBar.Value = OperationProgressBar.Maximum;
+            OperationStatusText.Text = (success ? "Done - " : "Failed - ") + message;
+            OperationStatusText.Foreground = success ? SuccessStatusBrush : ErrorBrush;
+        });
+    }
+
+    /// <summary>Mirrors RadioPage: shell's copy of the connection indicator is what persists after
+    /// navigating away, since which radio (of possibly several) is connected is meaningful app-wide.</summary>
+    private void SetConnectionStatus(bool connected, string text)
+    {
+        _connected = connected;
+        UpdateButtonStates();
+        _uiQueue.TryEnqueue(() =>
+        {
+            ConnectionDot.Fill = connected ? ConnectedBrush : NotConnectedBrush;
+            ConnectionStatusText.Text = text;
+        });
+        AppShell.ActiveInstance?.SetConnectionStatus(connected, text);
+    }
+
+    private async void OnConnectClicked(object sender, RoutedEventArgs e)
+    {
+        var port = SelectedPort;
+        if (port is null)
+        {
+            Log("No port selected.");
+            return;
+        }
+
+        SetBusy(true, $"Connecting to {port}...");
+        Log($"Opening {port}...");
+        try
+        {
+            var (model, firmware) = await Task.Run(() =>
+            {
+                var radio = new Bc125Transport(port);
+                radio.Open();
+                radio.EnterProgramMode();
+                var m = radio.GetModel();
+                var fw = radio.GetFirmwareVersion();
+                _radio = radio;
+                return (m, fw);
+            });
+
+            _connectedPort = port;
+            Log($"Connected: {model} ({firmware}) on {port}. Scanner is now in Program Mode.");
+            SetConnectionStatus(true, $"Connected: {model} on {port}");
+            SetComplete(true, $"Connected to {model} on {port}.");
+        }
+        catch (Exception ex)
+        {
+            Log($"ERROR connecting: {ex.Message}");
+            SetComplete(false, ex.Message);
+            _radio?.Dispose();
+            _radio = null;
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async void OnDisconnectClicked(object sender, RoutedEventArgs e)
+    {
+        SetBusy(true, "Disconnecting...");
+        await Task.Run(DisconnectRadio);
+        Log("Disconnected. Scanner has returned to normal operation.");
+        SetConnectionStatus(false, "Not connected.");
+        SetComplete(true, "Disconnected.");
+        SetBusy(false);
+    }
+
+    /// <summary>Best-effort exit back to Scan Hold mode before closing - if the radio has already
+    /// gone away (unplugged) this still tears down the local port handle rather than leaving it open.</summary>
+    private void DisconnectRadio()
+    {
+        if (_radio is null) return;
+        try { _radio.ExitProgramMode(); } catch { }
+        _radio.Dispose();
+        _radio = null;
+        _connectedPort = null;
+    }
+
+    private async void OnSettingsClicked(object sender, RoutedEventArgs e)
+    {
+        if (_radio is null) return;
+        try
+        {
+            await Bc125SettingsDialog.ShowAsync(this.XamlRoot, _radio, Log);
+        }
+        catch (Exception ex)
+        {
+            Log($"ERROR in settings: {ex.Message}");
+        }
+    }
+
+    private async void OnReadFromScannerClicked(object sender, RoutedEventArgs e)
+    {
+        if (_radio is null) return;
+        var radio = _radio;
+
+        if (_importedChannels.Count > 0)
+            Log("Reading from scanner - this replaces the Radio panel's current contents (anything not yet written is discarded).");
+
+        SetBusy(true, "Reading channels from scanner...");
+        Log("Reading all 500 channel slots (empty ones are skipped)...");
+        try
+        {
+            var read = await Task.Run(() =>
+            {
+                var list = new List<Bc125Channel>();
+                for (var i = 1; i <= 500; i++)
+                {
+                    var channel = radio.ReadChannel(i);
+                    if (!channel.IsEmpty) list.Add(channel);
+                    if (i % 25 == 0 || i == 500) SetProgress(i, 500, $"Reading channel {i}/500 ({list.Count} programmed so far)");
+                }
+                return list;
+            });
+
+            _importedChannels = read;
+            _deviceSnapshotIndices = read.Select(c => c.Index).ToHashSet();
+            RefreshPreviewList();
+
+            Log($"Read {read.Count} programmed channel(s) from the scanner, across {read.Select(c => Bc125Banks.GetBankNumber(c.Index)).Distinct().Count()} bank(s).");
+            SetComplete(true, $"Read {read.Count} channel(s) from the scanner.");
+        }
+        catch (Exception ex)
+        {
+            Log($"ERROR reading from scanner: {ex.Message}");
+            SetComplete(false, ex.Message);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
+    private async void OnImportToLibraryClicked(object sender, RoutedEventArgs e)
+    {
+        var picker = new Windows.Storage.Pickers.FileOpenPicker();
+        picker.FileTypeFilter.Add(".csv");
+        picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.ComputerFolder;
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
+        var file = await picker.PickSingleFileAsync();
+        if (file is null) return;
+
+        Log($"Importing {file.Path} into the local library...");
+        try
+        {
+            var (inserted, duplicates, warnings) = await Task.Run(() => Bc125LibraryDatabase.ImportCsv(_libraryDb, file.Path));
+            foreach (var w in warnings) Log($"  {w}");
+            Log($"Library import: {inserted} new, {duplicates} already present.");
+            RunLibrarySearch(); // refresh the browse view (or the current filter, if one's set) with the new data
+        }
+        catch (Exception ex)
+        {
+            Log($"ERROR importing to library: {ex.Message}");
+        }
+    }
+
+    private void OnLibrarySearchClicked(object sender, RoutedEventArgs e) => RunLibrarySearch();
+
+    /// <summary>
+    /// Runs whatever's currently in the search fields - blank fields mean no filter on that
+    /// dimension, so with everything blank this returns the WHOLE library. Called on page load,
+    /// after every library import, and on an explicit Search click, so the panel always shows
+    /// something browsable rather than starting empty and looking broken until you type a query.
+    /// </summary>
+    private void RunLibrarySearch()
+    {
+        var nameFilter = LibrarySearchNameBox.Text;
+        long? minHz = double.IsNaN(LibraryMinMhzBox.Value) ? null : (long)Math.Round(LibraryMinMhzBox.Value * 1_000_000);
+        long? maxHz = double.IsNaN(LibraryMaxMhzBox.Value) ? null : (long)Math.Round(LibraryMaxMhzBox.Value * 1_000_000);
+
+        try
+        {
+            var results = Bc125LibraryDatabase.Search(_libraryDb, nameFilter, minHz, maxHz);
+            var total = Bc125LibraryDatabase.Count(_libraryDb);
+            LibraryResultsListView.ItemsSource = results
+                .Select(r => new LibraryResultRow(r.Id, r.Name, r.FrequencyHz, r.Modulation, (r.FrequencyHz / 1_000_000.0).ToString("0.000000")))
+                .ToList();
+            LibraryResultCountText.Text = results.Count == total
+                ? $"showing all {total}"
+                : $"showing {results.Count} of {total}";
+        }
+        catch (Exception ex)
+        {
+            Log($"ERROR searching library: {ex.Message}");
+        }
+    }
+
+    private void OnAddSelectedToBankClicked(object sender, RoutedEventArgs e)
+    {
+        var selected = LibraryResultsListView.SelectedItems.Cast<LibraryResultRow>().ToList();
+        if (selected.Count == 0)
+        {
+            Log("No library results selected.");
+            return;
+        }
+
+        // Never overwrites an occupied slot (GetFreeIndicesInBank only ever returns genuinely free
+        // ones) - and never duplicates, either: skip anything whose Name+Frequency already exists
+        // ANYWHERE in the radio panel, so clicking Add twice with the same library selection is a
+        // safe no-op on the second click instead of creating a second copy in the next free slots.
+        var alreadyStaged = _importedChannels.Select(c => (c.Name, c.FrequencyHz)).ToHashSet();
+        var toAdd = selected.Where(r => !alreadyStaged.Contains((r.Name, r.FrequencyHz))).ToList();
+        var skippedDuplicates = selected.Count - toAdd.Count;
+
+        var bank = (int)LibraryTargetBankBox.Value;
+        var freeIndices = GetFreeIndicesInBank(bank, [], toAdd.Count);
+        if (freeIndices.Count < toAdd.Count)
+            Log($"Only {freeIndices.Count} free slot(s) in bank {bank} - {toAdd.Count - freeIndices.Count} item(s) not added (existing slots were never overwritten).");
+
+        for (var i = 0; i < freeIndices.Count; i++)
+        {
+            var row = toAdd[i];
+            _importedChannels.Add(new Bc125Channel
+            {
+                Index = freeIndices[i],
+                Name = row.Name,
+                FrequencyHz = row.FrequencyHz,
+                Modulation = row.Modulation,
+                ToneCode = Bc125ToneCodes.None,
+                DelaySeconds = 2,
+                LockedOut = false,
+                Priority = false,
+            });
+        }
+        RefreshPreviewList();
+        Log($"Added {Math.Min(freeIndices.Count, toAdd.Count)} channel(s) to bank {bank}." +
+            (skippedDuplicates > 0 ? $" {skippedDuplicates} already staged, skipped." : ""));
+    }
+
+    private void OnMoveSelectedClicked(object sender, RoutedEventArgs e)
+    {
+        var selectedRows = PreviewListView.SelectedItems.Cast<ChannelPreviewRow>().ToList();
+        if (selectedRows.Count == 0)
+        {
+            Log("No radio-panel channels selected.");
+            return;
+        }
+
+        var selectedIndices = selectedRows.Select(r => r.Index).ToHashSet();
+        var selectedChannels = _importedChannels.Where(c => selectedIndices.Contains(c.Index)).ToList();
+        var bank = (int)MoveTargetBankBox.Value;
+
+        // Excludes the selected channels themselves from the "already used" check - their current
+        // slots are about to be freed by this move, so they shouldn't block themselves.
+        var freeIndices = GetFreeIndicesInBank(bank, selectedChannels, selectedChannels.Count);
+        if (freeIndices.Count < selectedChannels.Count)
+            Log($"Only {freeIndices.Count} free slot(s) in bank {bank} - {selectedChannels.Count - freeIndices.Count} channel(s) left where they were.");
+
+        _importedChannels.RemoveAll(c => selectedIndices.Contains(c.Index));
+        for (var i = 0; i < freeIndices.Count; i++)
+            _importedChannels.Add(selectedChannels[i] with { Index = freeIndices[i] });
+        for (var i = freeIndices.Count; i < selectedChannels.Count; i++)
+            _importedChannels.Add(selectedChannels[i]); // no room - put back unchanged rather than dropping
+
+        RefreshPreviewList();
+        Log($"Moved {Math.Min(freeIndices.Count, selectedChannels.Count)} channel(s) to bank {bank}.");
+    }
+
+    private void OnRemoveSelectedClicked(object sender, RoutedEventArgs e)
+    {
+        var selectedRows = PreviewListView.SelectedItems.Cast<ChannelPreviewRow>().ToList();
+        if (selectedRows.Count == 0)
+        {
+            Log("No radio-panel channels selected.");
+            return;
+        }
+
+        var selectedIndices = selectedRows.Select(r => r.Index).ToHashSet();
+        var removed = _importedChannels.RemoveAll(c => selectedIndices.Contains(c.Index));
+        RefreshPreviewList();
+
+        var wereOnRadio = selectedIndices.Count(i => _deviceSnapshotIndices.Contains(i));
+        Log(wereOnRadio > 0
+            ? $"Removed {removed} channel(s) from the radio panel. {wereOnRadio} of those were actually on the scanner and will be cleared (DCH) on the next Write."
+            : $"Removed {removed} channel(s) from the radio panel (not yet written, so nothing on the scanner is affected).");
+    }
+
+    private void RefreshBankPresets()
+    {
+        var presets = Bc125LibraryDatabase.ListBankPresets(_libraryDb);
+        BankPresetComboBox.ItemsSource = presets;
+    }
+
+    private void OnSaveBankAsPresetClicked(object sender, RoutedEventArgs e) => _ = SaveBankAsPresetAsync();
+
+    private async Task SaveBankAsPresetAsync()
+    {
+        var bank = (int)LibraryTargetBankBox.Value;
+        var (first, last) = Bc125Banks.GetChannelRange(bank);
+        var channelsInBank = _importedChannels.Where(c => c.Index >= first && c.Index <= last).ToList();
+        if (channelsInBank.Count == 0)
+        {
+            Log($"Bank {bank} is empty in the radio panel - nothing to save as a preset.");
+            return;
+        }
+
+        var name = await TextInputDialog.ShowAsync(this.XamlRoot, "Save Bank as Preset",
+            "Preset name (e.g. 'Coningsby')", "");
+        if (string.IsNullOrWhiteSpace(name)) return;
+
+        Bc125LibraryDatabase.SaveBankPreset(_libraryDb, name.Trim(), first, channelsInBank);
+        RefreshBankPresets();
+        Log($"Saved bank {bank} ({channelsInBank.Count} channel(s)) as preset '{name.Trim()}'.");
+    }
+
+    private void OnLoadPresetClicked(object sender, RoutedEventArgs e)
+    {
+        if (BankPresetComboBox.SelectedItem is not Bc125BankPreset preset)
+        {
+            Log("No preset selected.");
+            return;
+        }
+
+        var bank = (int)LibraryTargetBankBox.Value;
+        var (first, last) = Bc125Banks.GetChannelRange(bank);
+        var loaded = Bc125LibraryDatabase.LoadBankPreset(_libraryDb, preset.Id, first);
+
+        // Loading a preset means "this bank should now look exactly like the preset" - clear
+        // whatever's currently staged there first (same non-destructive-to-device semantics as
+        // Remove; an actual DCH only happens on Write, and only for slots that were really on the
+        // radio).
+        var existingInBank = _importedChannels.Count(c => c.Index >= first && c.Index <= last);
+        _importedChannels.RemoveAll(c => c.Index >= first && c.Index <= last);
+        _importedChannels.AddRange(loaded);
+        RefreshPreviewList();
+
+        Log($"Loaded preset '{preset.Name}' ({loaded.Count} channel(s)) into bank {bank}" +
+            (existingInBank > 0 ? $", replacing {existingInBank} channel(s) that were there." : "."));
+    }
+
+    private void OnDeletePresetClicked(object sender, RoutedEventArgs e)
+    {
+        if (BankPresetComboBox.SelectedItem is not Bc125BankPreset preset)
+        {
+            Log("No preset selected.");
+            return;
+        }
+
+        Bc125LibraryDatabase.DeleteBankPreset(_libraryDb, preset.Id);
+        RefreshBankPresets();
+        Log($"Deleted preset '{preset.Name}'.");
+    }
+
+    /// <summary>The next <paramref name="count"/> channel slots in <paramref name="bank"/> that
+    /// aren't already occupied by a staged channel - excluding <paramref name="excluding"/> (used by
+    /// Move to let a channel's own current slot count as free for the move).</summary>
+    private List<int> GetFreeIndicesInBank(int bank, IReadOnlyCollection<Bc125Channel> excluding, int count)
+    {
+        var (first, last) = Bc125Banks.GetChannelRange(bank);
+        var excludingIndices = excluding.Select(c => c.Index).ToHashSet();
+        var used = _importedChannels.Where(c => !excludingIndices.Contains(c.Index)).Select(c => c.Index).ToHashSet();
+        return Enumerable.Range(first, last - first + 1).Where(i => !used.Contains(i)).Take(count).ToList();
+    }
+
+    private void RefreshPreviewList()
+    {
+        _importedChannels = _importedChannels.OrderBy(c => c.Index).ToList();
+        ApplyPreviewFilter();
+
+        var pendingDeletes = _deviceSnapshotIndices.Except(_importedChannels.Select(c => c.Index)).Count();
+        var bankCount = _importedChannels.Select(c => Bc125Banks.GetBankNumber(c.Index)).Distinct().Count();
+        ImportSummaryText.Text = _importedChannels.Count == 0 && pendingDeletes == 0
+            ? "Press Read Channels from Scanner (left) to load what's actually on the radio, or add channels from the library."
+            : $"{_importedChannels.Count} channel(s) across {bankCount} bank(s)." +
+              (pendingDeletes > 0 ? $" {pendingDeletes} slot(s) will be cleared on the scanner when you Write." : "");
+        UpdateButtonStates();
+    }
+
+    private void OnPreviewSearchChanged(object sender, TextChangedEventArgs e) => ApplyPreviewFilter();
+
+    private void OnPreviewBankFilterChanged(NumberBox sender, NumberBoxValueChangedEventArgs args) => ApplyPreviewFilter();
+
+    private ChannelPreviewRow BuildRow(Bc125Channel ch)
+    {
+        var onRadio = _deviceSnapshotIndices.Contains(ch.Index);
+        return new ChannelPreviewRow(ch.Index, ch.Name, (ch.FrequencyHz / 1_000_000.0).ToString("0.000000"), ch.Modulation.ToString(),
+            onRadio ? "on radio" : "new", onRadio ? OnRadioBrush : NewStatusBrush, NormalNameBrush);
+    }
+
+    private static ChannelPreviewRow BuildEmptyRow(int index) =>
+        new(index, "— empty —", "", "", "empty", EmptySlotBrush, EmptySlotBrush);
+
+    /// <summary>
+    /// With no bank picked, lists whatever's actually in _importedChannels (populated slots only),
+    /// optionally narrowed by name - this is the general "what's staged/on the radio" browse view.
+    /// With a bank picked AND no name filter, instead lists all 50 slots for that bank including
+    /// empty ones as explicit "-- empty --" rows, so gaps left by Remove are visible rather than the
+    /// list just quietly closing up - the point being to see exactly which slot numbers are free
+    /// before deciding where new channels should land.
+    /// </summary>
+    private void ApplyPreviewFilter()
+    {
+        var nameFilter = PreviewSearchBox.Text;
+        var bank = double.IsNaN(PreviewBankFilterBox.Value) ? (int?)null : (int)PreviewBankFilterBox.Value;
+
+        bool Matches(Bc125Channel ch) => string.IsNullOrWhiteSpace(nameFilter) || ch.Name.Contains(nameFilter, StringComparison.OrdinalIgnoreCase);
+
+        List<ChannelPreviewRow> rows;
+        if (bank is int b)
+        {
+            var (first, last) = Bc125Banks.GetChannelRange(b);
+            var byIndex = _importedChannels.Where(c => c.Index >= first && c.Index <= last).ToDictionary(c => c.Index);
+            var showEmpties = string.IsNullOrWhiteSpace(nameFilter);
+            rows = [];
+            for (var i = first; i <= last; i++)
+            {
+                if (byIndex.TryGetValue(i, out var ch)) { if (Matches(ch)) rows.Add(BuildRow(ch)); }
+                else if (showEmpties) rows.Add(BuildEmptyRow(i));
+            }
+        }
+        else
+        {
+            rows = _importedChannels.Where(Matches).Select(BuildRow).ToList();
+        }
+
+        PreviewListView.ItemsSource = rows;
+    }
+
+    private async void OnWriteClicked(object sender, RoutedEventArgs e)
+    {
+        if (_radio is null) return;
+
+        var channels = _importedChannels;
+        var toDelete = _deviceSnapshotIndices.Except(channels.Select(c => c.Index)).OrderBy(i => i).ToList();
+        if (channels.Count == 0 && toDelete.Count == 0) return;
+
+        var radio = _radio;
+        var totalOps = toDelete.Count + channels.Count * 2;
+        SetBusy(true, $"Syncing to scanner: {channels.Count} channel(s), {toDelete.Count} to clear...");
+        Log($"Syncing to {_connectedPort}: writing {channels.Count} channel(s), clearing {toDelete.Count} removed slot(s)...");
+
+        try
+        {
+            var mismatches = 0;
+            var op = 0;
+            await Task.Run(() =>
+            {
+                foreach (var index in toDelete)
+                {
+                    radio.DeleteChannel(index);
+                    op++;
+                    SetProgress(op, totalOps, $"Cleared #{index}");
+                }
+
+                for (var i = 0; i < channels.Count; i++)
+                {
+                    var channel = channels[i];
+                    radio.WriteChannel(channel);
+                    op++;
+                    SetProgress(op, totalOps, $"Wrote #{channel.Index} ({i + 1}/{channels.Count})");
+                }
+
+                for (var i = 0; i < channels.Count; i++)
+                {
+                    var expected = channels[i];
+                    var actual = radio.ReadChannel(expected.Index);
+                    var matches = actual.Name == expected.Name
+                        && actual.FrequencyHz == expected.FrequencyHz
+                        && actual.Modulation == expected.Modulation;
+                    if (!matches)
+                    {
+                        mismatches++;
+                        Log($"  MISMATCH #{expected.Index}: wrote '{expected.Name}' {expected.FrequencyHz / 1_000_000.0:0.000000}MHz {expected.Modulation}, " +
+                            $"read '{actual.Name}' {actual.FrequencyHz / 1_000_000.0:0.000000}MHz {actual.Modulation}");
+                    }
+                    op++;
+                    SetProgress(op, totalOps, $"Verified #{expected.Index} ({i + 1}/{channels.Count})");
+                }
+            });
+
+            // The radio now matches _importedChannels exactly (writes verified, deletes sent) - this
+            // becomes the new baseline so a subsequent edit/write cycle diffs against reality again.
+            _deviceSnapshotIndices = channels.Select(c => c.Index).ToHashSet();
+            RefreshPreviewList();
+
+            if (mismatches == 0)
+            {
+                Log($"Synced: {channels.Count} channel(s) written and verified, {toDelete.Count} slot(s) cleared.");
+                SetComplete(true, $"{channels.Count} written, {toDelete.Count} cleared.");
+            }
+            else
+            {
+                Log($"{mismatches} of {channels.Count} channel(s) did not verify - see log above.");
+                SetComplete(false, $"{mismatches} channel(s) did not verify.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log($"ERROR writing: {ex.Message}");
+            SetComplete(false, ex.Message);
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+}

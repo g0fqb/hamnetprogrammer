@@ -10,6 +10,7 @@ using HamNetProgrammer.Core.Radios.AnyTone;
 using HamNetProgrammer.Core.Radios.AnyTone.CallsignDb;
 using HamNetProgrammer.Core.Radios.AnyTone.Codecs;
 using HamNetProgrammer.Core.Radios.TyT;
+using HamNetProgrammer.Core.Radios.Uniden;
 
 if (args.Length > 0 && args[0].Equals("import", StringComparison.OrdinalIgnoreCase))
     return RunImport(args.Skip(1).ToArray());
@@ -94,6 +95,9 @@ if (args.Length > 0 && args[0].Equals("tyt-identify", StringComparison.OrdinalIg
 
 if (args.Length > 0 && args[0].Equals("tyt-dump", StringComparison.OrdinalIgnoreCase))
     return RunTytDump(args.Skip(1).ToArray());
+
+if (args.Length > 0 && args[0].Equals("bc125-test", StringComparison.OrdinalIgnoreCase))
+    return RunBc125Test(args.Skip(1).ToArray());
 
 var peekAddressArg = args.FirstOrDefault(a => a.StartsWith("peek=", StringComparison.OrdinalIgnoreCase));
 var pokeArg = args.FirstOrDefault(a => a.StartsWith("poke=", StringComparison.OrdinalIgnoreCase));
@@ -1678,4 +1682,119 @@ static int RunQuery(string[] queryArgs)
     }
 
     return 0;
+}
+
+// First live-hardware test of the BC125AT/UBC125XLT transport (Radios/Uniden) - everything up to
+// this point (protocol, channel codec, tone table, bank math, UKAFG CSV import) has only been
+// verified against the official protocol PDF/Owner's Manual and in-memory round-trips, never
+// against a real scanner over serial. Defaults to the LAST bank (496-500) with synthetic data so a
+// first run on a scanner that already has real channels programmed doesn't clobber anything a user
+// cares about; the existing content of the target channels is read and printed BEFORE they're
+// overwritten so nothing is silently lost.
+static int RunBc125Test(string[] testArgs)
+{
+    if (testArgs.Length < 1)
+    {
+        Console.WriteLine("Usage: HamNetProgrammer.Cli bc125-test <port> [csvPath] [startChannel] [count]");
+        Console.WriteLine("  Writes a handful of test channels to a BC125AT/UBC125XLT and reads them back to verify.");
+        Console.WriteLine("  With no csvPath, writes synthetic test data. With a csvPath (UKAFG UBC125XLT export),");
+        Console.WriteLine("  imports the first [count] rows starting at [startChannel] instead.");
+        Console.WriteLine("  Defaults: startChannel=496, count=5 (the last 5 slots of bank 10).");
+        return 1;
+    }
+
+    var portName = testArgs[0];
+    var csvPath = testArgs.Length > 1 ? testArgs[1] : null;
+    var startChannel = testArgs.Length > 2 ? int.Parse(testArgs[2]) : 496;
+    var count = testArgs.Length > 3 ? int.Parse(testArgs[3]) : 5;
+    var endChannel = startChannel + count - 1;
+
+    List<Bc125Channel> testChannels;
+    if (csvPath is not null)
+    {
+        Console.WriteLine($"Importing up to {count} channel(s) from {csvPath} starting at channel {startChannel}...");
+        var import = UkafgChannelCsvImporter.Import(csvPath, startIndex: startChannel, maxIndex: endChannel);
+        foreach (var w in import.Warnings) Console.WriteLine($"  Warning: {w}");
+        testChannels = import.Channels.ToList();
+    }
+    else
+    {
+        Console.WriteLine($"No CSV given - writing {count} synthetic test channel(s) at {startChannel}-{endChannel}.");
+        testChannels = Enumerable.Range(0, count).Select(i => new Bc125Channel
+        {
+            Index = startChannel + i,
+            Name = $"HNP TEST {i + 1}",
+            FrequencyHz = 145_500_000 + i * 1_000_000,
+            Modulation = i % 2 == 0 ? Bc125Modulation.Nfm : Bc125Modulation.Am,
+            ToneCode = Bc125ToneCodes.None,
+            DelaySeconds = 2,
+            LockedOut = false,
+            Priority = false,
+        }).ToList();
+    }
+
+    if (testChannels.Count == 0)
+    {
+        Console.WriteLine("No channels to write.");
+        return 1;
+    }
+
+    using var radio = new Bc125Transport(portName);
+    try
+    {
+        Console.WriteLine($"Opening {portName}...");
+        radio.Open();
+
+        Console.WriteLine("Entering Program Mode (scanner should show 'Remote Mode')...");
+        radio.EnterProgramMode();
+
+        Console.WriteLine($"Model: {radio.GetModel()}, Firmware: {radio.GetFirmwareVersion()}");
+
+        Console.WriteLine($"Reading existing content of channel(s) {startChannel}-{endChannel} before overwriting...");
+        foreach (var index in Enumerable.Range(startChannel, count))
+        {
+            var existing = radio.ReadChannel(index);
+            Console.WriteLine(existing.IsEmpty
+                ? $"  #{index}: empty"
+                : $"  #{index}: '{existing.Name}' {existing.FrequencyHz / 1_000_000.0:0.000000}MHz {existing.Modulation}");
+        }
+
+        Console.WriteLine("Writing test channel(s)...");
+        foreach (var channel in testChannels)
+        {
+            radio.WriteChannel(channel);
+            Console.WriteLine($"  Wrote #{channel.Index}: '{channel.Name}' {channel.FrequencyHz / 1_000_000.0:0.000000}MHz {channel.Modulation}");
+        }
+
+        Console.WriteLine("Reading back and verifying...");
+        var allMatch = true;
+        foreach (var expected in testChannels)
+        {
+            var actual = radio.ReadChannel(expected.Index);
+            var matches = actual.Name == expected.Name
+                && actual.FrequencyHz == expected.FrequencyHz
+                && actual.Modulation == expected.Modulation
+                && actual.ToneCode == expected.ToneCode
+                && actual.DelaySeconds == expected.DelaySeconds
+                && actual.LockedOut == expected.LockedOut
+                && actual.Priority == expected.Priority;
+            allMatch &= matches;
+            Console.WriteLine(matches
+                ? $"  #{expected.Index}: MATCH"
+                : $"  #{expected.Index}: MISMATCH\n    wrote:  {expected}\n    read:   {actual}");
+        }
+
+        Console.WriteLine("Exiting Program Mode...");
+        radio.ExitProgramMode();
+
+        Console.WriteLine(allMatch
+            ? "ALL TEST CHANNELS MATCH - write path confirmed working on real hardware."
+            : "At least one channel did NOT match - do not trust this write path yet.");
+        return allMatch ? 0 : 1;
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Error: {ex.Message}");
+        return 1;
+    }
 }

@@ -80,6 +80,7 @@ public class AppShell : Window
             CreateNavItem("Health Check", Glyphs.IconHealthCheck, "healthcheck"),
             CreateNavItem("Lists", Glyphs.IconCheck, "lists"),
             CreateNavItem("Radio", Glyphs.IconRadio, "radio"),
+            CreateNavItem("Scanner", Glyphs.IconScanner, "scanner"),
             CreateNavItem("Settings", Glyphs.IconSettings, "settings"),
             CreateNavItem("Help", Glyphs.IconHelp, "help"),
         };
@@ -317,6 +318,9 @@ public class AppShell : Window
                 break;
             case "radio":
                 _contentFrame.Navigate(typeof(RadioPage));
+                break;
+            case "scanner":
+                _contentFrame.Navigate(typeof(ScannerPage));
                 break;
             case "settings":
                 _contentFrame.Navigate(typeof(RadioSettingsPage));
