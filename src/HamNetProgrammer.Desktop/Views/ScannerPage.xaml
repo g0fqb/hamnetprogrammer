@@ -64,7 +64,7 @@
             <Grid Grid.Column="1" RowSpacing="12">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
-                    <RowDefinition Height="160" />
+                    <RowDefinition Height="110" />
                 </Grid.RowDefinitions>
 
                 <Grid Grid.Row="0" ColumnSpacing="10">
@@ -155,29 +155,35 @@
                          numbers are picked, since both directions (library->radio, radio->radio)
                          are "which bank does this land in". Also hosts Bank Presets, since saving/
                          loading a whole bank is really the same "which bank" operation. -->
-                    <StackPanel Grid.Column="1" Spacing="10" VerticalAlignment="Top" Margin="0,44,0,0">
-                        <TextBlock Text="Selected Library rows &#8594; this bank:" FontSize="11" Foreground="#8896a0" TextWrapping="Wrap" />
-                        <NumberBox x:Name="LibraryTargetBankBox" Header="Bank" Minimum="1" Maximum="10" Value="1" SpinButtonPlacementMode="Inline" MinWidth="100" HorizontalAlignment="Left" />
-                        <Button x:Name="AddSelectedToBankButton" Content="Add to Radio &#8594;" Click="OnAddSelectedToBankClicked" HorizontalAlignment="Stretch"
-                                ToolTipService.ToolTip="Adds the selected Local Library rows into the free slots of this bank. Never overwrites an occupied slot, and skips anything already staged with the same name+frequency (so clicking twice doesn't duplicate)." />
-                        <Button x:Name="RemoveSelectedButton" Content="&#8592; Remove" Click="OnRemoveSelectedClicked" HorizontalAlignment="Stretch"
-                                ToolTipService.ToolTip="Drops the selected Radio panel rows - nothing is written until you press Write to Scanner, so this is safe to undo by re-adding from the library." />
+                    <!-- Scrollable: this column can hold more content (Bank Presets) than fits on a
+                         shorter window - it used to just clip silently at the bottom (confirmed the
+                         hard way: "Selected Radio rows" and Move Selected Here disappeared under the
+                         Delete Preset button) rather than staying reachable. -->
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,44,0,0">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="Selected Library rows &#8594; this bank:" FontSize="11" Foreground="#8896a0" TextWrapping="Wrap" />
+                            <NumberBox x:Name="LibraryTargetBankBox" Header="Bank" Minimum="1" Maximum="10" Value="1" SpinButtonPlacementMode="Inline" MinWidth="100" HorizontalAlignment="Left" />
+                            <Button x:Name="AddSelectedToBankButton" Content="Add to Radio &#8594;" Click="OnAddSelectedToBankClicked" HorizontalAlignment="Stretch"
+                                    ToolTipService.ToolTip="Adds the selected Local Library rows into the free slots of this bank. Never overwrites an occupied slot, and skips anything already staged with the same name+frequency (so clicking twice doesn't duplicate)." />
+                            <Button x:Name="RemoveSelectedButton" Content="&#8592; Remove" Click="OnRemoveSelectedClicked" HorizontalAlignment="Stretch"
+                                    ToolTipService.ToolTip="Drops the selected Radio panel rows - nothing is written until you press Write to Scanner, so this is safe to undo by re-adding from the library." />
 
-                        <Border BorderBrush="#2a3641" BorderThickness="0,1,0,0" Margin="0,4,0,0" />
-                        <TextBlock Text="Bank Presets" FontSize="12" FontWeight="SemiBold" Foreground="#dce6ea" />
-                        <ComboBox x:Name="BankPresetComboBox" HorizontalAlignment="Stretch" PlaceholderText="Select preset..." DisplayMemberPath="Name" />
-                        <Button x:Name="LoadPresetButton" Content="Load into Bank" Click="OnLoadPresetClicked" HorizontalAlignment="Stretch"
-                                ToolTipService.ToolTip="Replaces the Bank number above entirely with this preset's saved channels." />
-                        <Button x:Name="SaveBankAsPresetButton" Content="Save Bank as Preset..." Click="OnSaveBankAsPresetClicked" HorizontalAlignment="Stretch"
-                                ToolTipService.ToolTip="Saves everything currently in the Bank number above as a reusable named preset - e.g. save 'Coningsby' now, load it back into any bank next time you're there." />
-                        <Button x:Name="DeletePresetButton" Content="Delete Preset" Click="OnDeletePresetClicked" HorizontalAlignment="Stretch" />
+                            <Border BorderBrush="#2a3641" BorderThickness="0,1,0,0" Margin="0,4,0,0" />
+                            <TextBlock Text="Bank Presets" FontSize="12" FontWeight="SemiBold" Foreground="#dce6ea" />
+                            <ComboBox x:Name="BankPresetComboBox" HorizontalAlignment="Stretch" PlaceholderText="Select preset..." DisplayMemberPath="Name" />
+                            <Button x:Name="LoadPresetButton" Content="Load into Bank" Click="OnLoadPresetClicked" HorizontalAlignment="Stretch"
+                                    ToolTipService.ToolTip="Replaces the Bank number above entirely with this preset's saved channels." />
+                            <Button x:Name="SaveBankAsPresetButton" Content="Save Bank as Preset..." Click="OnSaveBankAsPresetClicked" HorizontalAlignment="Stretch"
+                                    ToolTipService.ToolTip="Saves everything currently in the Bank number above as a reusable named preset - e.g. save 'Coningsby' now, load it back into any bank next time you're there." />
+                            <Button x:Name="DeletePresetButton" Content="Delete Preset" Click="OnDeletePresetClicked" HorizontalAlignment="Stretch" />
 
-                        <Border BorderBrush="#2a3641" BorderThickness="0,1,0,0" Margin="0,4,0,0" />
-                        <TextBlock Text="Selected Radio rows &#8594; this bank:" FontSize="11" Foreground="#8896a0" TextWrapping="Wrap" />
-                        <NumberBox x:Name="MoveTargetBankBox" Header="Move to bank" Minimum="1" Maximum="10" Value="1" SpinButtonPlacementMode="Inline" MinWidth="100" HorizontalAlignment="Left" />
-                        <Button x:Name="MoveSelectedButton" Content="Move Selected Here" Click="OnMoveSelectedClicked" HorizontalAlignment="Stretch"
-                                ToolTipService.ToolTip="Takes whichever rows are selected in the RADIO panel (not the library) and relocates them into the free slots of the bank number above, in order. Never overwrites an occupied slot - if there isn't room for all of them, it moves as many as fit and leaves the rest where they were." />
-                    </StackPanel>
+                            <Border BorderBrush="#2a3641" BorderThickness="0,1,0,0" Margin="0,4,0,0" />
+                            <TextBlock Text="Selected Radio rows &#8594; this bank:" FontSize="11" Foreground="#8896a0" TextWrapping="Wrap" />
+                            <NumberBox x:Name="MoveTargetBankBox" Header="Move to bank" Minimum="1" Maximum="10" Value="1" SpinButtonPlacementMode="Inline" MinWidth="100" HorizontalAlignment="Left" />
+                            <Button x:Name="MoveSelectedButton" Content="Move Selected Here" Click="OnMoveSelectedClicked" HorizontalAlignment="Stretch"
+                                    ToolTipService.ToolTip="Takes whichever rows are selected in the RADIO panel (not the library) and relocates them into the free slots of the bank number above, in order. Never overwrites an occupied slot - if there isn't room for all of them, it moves as many as fit and leaves the rest where they were." />
+                        </StackPanel>
+                    </ScrollViewer>
 
                     <!-- Radio panel: what's actually staged to be written - this IS the write
                          payload, not a preview of it. -->
