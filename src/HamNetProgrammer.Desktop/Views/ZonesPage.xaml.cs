@@ -9,7 +9,7 @@ namespace HamNetProgrammer.Desktop.Views;
 public sealed partial class ZonesPage : Page
 {
     public sealed record ChannelRow(long ChannelId, int Position, string Name, string FrequencyMHz, string TalkGroup, string ColorCodeSlot);
-    public sealed record ZoneRow(string Name, bool IsActive);
+    public sealed record ZoneRow(string Name, bool IsActive, string? TargetRadios, string TargetRadiosLabel);
 
     public ZonesPage()
     {
@@ -25,12 +25,18 @@ public sealed partial class ZonesPage : Page
         {
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
             using var cmd = db.CreateCommand();
-            cmd.CommandText = "SELECT Name, IsActive FROM Zones ORDER BY Name;";
+            cmd.CommandText = "SELECT Name, IsActive, TargetRadios FROM Zones ORDER BY Name;";
             using var reader = cmd.ExecuteReader();
 
             var rows = new List<ZoneRow>();
             while (reader.Read())
-                rows.Add(new ZoneRow(reader.GetString(0), reader.GetInt64(1) != 0));
+            {
+                var targetRadios = reader.IsDBNull(2) ? null : reader.GetString(2);
+                var label = ZoneRadioTargets.Parse(targetRadios) is { Count: > 0 } tags
+                    ? string.Join("+", tags)
+                    : "all radios";
+                rows.Add(new ZoneRow(reader.GetString(0), reader.GetInt64(1) != 0, targetRadios, label));
+            }
 
             ZoneListView.ItemsSource = rows;
 
@@ -74,6 +80,29 @@ public sealed partial class ZonesPage : Page
         catch (Exception ex)
         {
             SummaryText.Text = $"Could not update zone: {ex.Message}";
+        }
+    }
+
+    private void OnCheckAllClicked(object sender, RoutedEventArgs e) => SetAllZonesActive(true);
+    private void OnUncheckAllClicked(object sender, RoutedEventArgs e) => SetAllZonesActive(false);
+
+    private void SetAllZonesActive(bool active)
+    {
+        var selected = SelectedZoneName;
+        try
+        {
+            using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "UPDATE Zones SET IsActive = $active;";
+            cmd.Parameters.Add(new SqliteParameter("$active", active ? 1 : 0));
+            var changed = cmd.ExecuteNonQuery();
+
+            LoadZones(selected);
+            SummaryText.Text = $"{(active ? "Checked" : "Unchecked")} all {changed} zone(s). " + SummaryText.Text;
+        }
+        catch (Exception ex)
+        {
+            SummaryText.Text = $"Could not update zones: {ex.Message}";
         }
     }
 
@@ -186,6 +215,43 @@ public sealed partial class ZonesPage : Page
         }
     }
 
+    private async void OnTargetRadiosClicked(object sender, RoutedEventArgs e)
+    {
+        if (SelectedZoneName is not { } zoneName) return;
+        var currentTargets = (ZoneListView.SelectedItem as ZoneRow)?.TargetRadios;
+
+        using var pickerDb = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+        var newTargets = await RadioTargetDialog.ShowAsync(this.XamlRoot, pickerDb, zoneName, currentTargets);
+        if (newTargets is null) return; // cancelled
+
+        try
+        {
+            using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            using var cmd = db.CreateCommand();
+            // Empty string (nothing checked) stores as NULL, not "" - keeps ZoneRadioTargets'
+            // "untagged means all radios" semantics working the same way whether a zone was never
+            // tagged at all, or was explicitly cleared back to no tags.
+            cmd.CommandText = "UPDATE Zones SET TargetRadios = $targets WHERE Name = $name;";
+            cmd.Parameters.Add(new SqliteParameter("$targets", newTargets.Length > 0 ? newTargets : (object)DBNull.Value));
+            cmd.Parameters.Add(new SqliteParameter("$name", zoneName));
+            cmd.ExecuteNonQuery();
+
+            LoadZones(zoneName);
+        }
+        catch (Exception ex)
+        {
+            SummaryText.Text = $"Could not update target radios: {ex.Message}";
+        }
+    }
+
+    private async void OnManageRadiosClicked(object sender, RoutedEventArgs e)
+    {
+        var selected = SelectedZoneName;
+        using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+        await RadioProfileManagerDialog.ShowAsync(this.XamlRoot, db);
+        LoadZones(selected); // labels reflect any rename; deleted profiles may have untagged zones
+    }
+
     private async void OnDeleteZoneClicked(object sender, RoutedEventArgs e)
     {
         if (SelectedZoneName is not { } zoneName) return;
@@ -214,6 +280,37 @@ public sealed partial class ZonesPage : Page
         catch (Exception ex)
         {
             SummaryText.Text = $"Could not delete zone: {ex.Message}";
+        }
+    }
+
+    private async void OnDeleteMultipleClicked(object sender, RoutedEventArgs e)
+    {
+        var allNames = (ZoneListView.ItemsSource as IEnumerable<ZoneRow>)?.Select(r => r.Name).ToList() ?? [];
+        if (allNames.Count == 0) return;
+
+        var toDelete = await BulkDeleteDialog.ShowAsync(this.XamlRoot, "Delete Multiple Zones", allNames);
+        if (toDelete is null) return;
+
+        try
+        {
+            using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            using var tx = db.BeginTransaction();
+            foreach (var name in toDelete)
+            {
+                using var cmd = db.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = "DELETE FROM Zones WHERE Name = $name;";
+                cmd.Parameters.Add(new SqliteParameter("$name", name));
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
+
+            LoadZones();
+            SummaryText.Text = $"Deleted {toDelete.Count} zone(s). " + SummaryText.Text;
+        }
+        catch (Exception ex)
+        {
+            SummaryText.Text = $"Could not delete zones: {ex.Message}";
         }
     }
 

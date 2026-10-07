@@ -178,6 +178,37 @@ public sealed partial class RoamingZonesPage : Page
         }
     }
 
+    private async void OnDeleteMultipleClicked(object sender, RoutedEventArgs e)
+    {
+        var allNames = (RoamingZoneListView.ItemsSource as IEnumerable<string>)?.ToList() ?? [];
+        if (allNames.Count == 0) return;
+
+        var toDelete = await BulkDeleteDialog.ShowAsync(this.XamlRoot, "Delete Multiple Roaming Zones", allNames);
+        if (toDelete is null) return;
+
+        try
+        {
+            using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            using var tx = db.BeginTransaction();
+            foreach (var name in toDelete)
+            {
+                using var cmd = db.CreateCommand();
+                cmd.Transaction = tx;
+                cmd.CommandText = "DELETE FROM RoamingZones WHERE Name = $name;";
+                cmd.Parameters.Add(new SqliteParameter("$name", name));
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
+
+            LoadRoamingZones();
+            SummaryText.Text = $"Deleted {toDelete.Count} roaming zone(s). " + SummaryText.Text;
+        }
+        catch (Exception ex)
+        {
+            SummaryText.Text = $"Could not delete roaming zones: {ex.Message}";
+        }
+    }
+
     private async void OnAddChannelClicked(object sender, RoutedEventArgs e)
     {
         if (SelectedRoamingZoneName is not { } name) return;

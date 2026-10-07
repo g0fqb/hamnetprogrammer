@@ -96,6 +96,24 @@ if (args.Length > 0 && args[0].Equals("tyt-identify", StringComparison.OrdinalIg
 if (args.Length > 0 && args[0].Equals("tyt-dump", StringComparison.OrdinalIgnoreCase))
     return RunTytDump(args.Skip(1).ToArray());
 
+if (args.Length > 0 && args[0].Equals("tyt-channels", StringComparison.OrdinalIgnoreCase))
+    return RunTytChannels(args.Skip(1).ToArray());
+
+if (args.Length > 0 && args[0].Equals("tyt-contacts", StringComparison.OrdinalIgnoreCase))
+    return RunTytContacts(args.Skip(1).ToArray());
+
+if (args.Length > 0 && args[0].Equals("tyt-grouplists", StringComparison.OrdinalIgnoreCase))
+    return RunTytGroupLists(args.Skip(1).ToArray());
+
+if (args.Length > 0 && args[0].Equals("tyt-scanlists", StringComparison.OrdinalIgnoreCase))
+    return RunTytScanLists(args.Skip(1).ToArray());
+
+if (args.Length > 0 && args[0].Equals("tyt-zones", StringComparison.OrdinalIgnoreCase))
+    return RunTytZones(args.Skip(1).ToArray());
+
+if (args.Length > 0 && args[0].Equals("tyt-import", StringComparison.OrdinalIgnoreCase))
+    return RunTytImport(args.Skip(1).ToArray());
+
 if (args.Length > 0 && args[0].Equals("bc125-test", StringComparison.OrdinalIgnoreCase))
     return RunBc125Test(args.Skip(1).ToArray());
 
@@ -1454,6 +1472,177 @@ static int RunTytDump(string[] dumpArgs)
         Console.WriteLine($"Error: {ex.Message}");
         return 1;
     }
+}
+
+// Smoke test for TytMd380MemoryMap/Codecs.ChannelRecordCodec against an already-captured dump
+// (from tyt-dump) - no radio needed. Decodes and prints every channel whose name is non-empty
+// (VALID_CHANNEL per dmrconfig - a zero/0xffff-terminated name means an unused slot).
+static int RunTytChannels(string[] channelsArgs)
+{
+    var dumpPath = channelsArgs.Length > 0
+        ? channelsArgs[0]
+        : Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "dumps", "tyt_20260718_150353.bin");
+    dumpPath = Path.GetFullPath(dumpPath);
+
+    if (!File.Exists(dumpPath))
+    {
+        Console.WriteLine($"Dump file not found: {dumpPath}");
+        return 1;
+    }
+
+    var dump = TytMd380DumpReader.Load(dumpPath);
+    var count = 0;
+    for (var i = 0; i < TytMd380MemoryMap.ChannelCount; i++)
+    {
+        var record = HamNetProgrammer.Core.Radios.TyT.Codecs.ChannelRecordCodec.Decode(dump.GetChannelRecord(i));
+        if (record.Name.Length == 0) continue;
+
+        count++;
+        var mode = record.IsDigital ? "D" : "A";
+        var tone = record.CtcssDecodeHz is { } rx || record.CtcssEncodeHz is { } tx
+            ? $" ctcss(rx={record.CtcssDecodeHz}, tx={record.CtcssEncodeHz})"
+            : "";
+        var contactName = "";
+        if (record.ContactNameIndex is > 0 and <= TytMd380MemoryMap.ContactCount)
+        {
+            var contact = HamNetProgrammer.Core.Radios.TyT.Codecs.ContactRecordCodec.Decode(dump.GetContactRecord(record.ContactNameIndex - 1));
+            contactName = $" -> '{contact.Name}'";
+        }
+        Console.WriteLine(
+            $"[{i,4}] {mode} cc{record.ColorCode,-2} ts{record.RepeaterSlot} " +
+            $"{record.RxFrequencyHz / 1_000_000.0,10:F6}/{record.TxFrequencyHz / 1_000_000.0,10:F6} MHz " +
+            $"contact={record.ContactNameIndex,-4} scanlist={record.ScanListIndex,-3} grouplist={record.GroupListIndex,-3} " +
+            $"{(record.HighPower ? "HI" : "LO")} '{record.Name}'{contactName}{tone}");
+    }
+    Console.WriteLine($"Done. {count} channel(s) with a non-empty name out of {TytMd380MemoryMap.ChannelCount} slots.");
+    return 0;
+}
+
+// Smoke test for Codecs.ContactRecordCodec - see RunTytChannels' remarks (same fixture-based,
+// no-radio-needed approach).
+static int RunTytContacts(string[] contactsArgs)
+{
+    var dumpPath = contactsArgs.Length > 0
+        ? contactsArgs[0]
+        : Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "dumps", "tyt_20260718_150353.bin");
+    dumpPath = Path.GetFullPath(dumpPath);
+
+    if (!File.Exists(dumpPath))
+    {
+        Console.WriteLine($"Dump file not found: {dumpPath}");
+        return 1;
+    }
+
+    var dump = TytMd380DumpReader.Load(dumpPath);
+    var count = 0;
+    for (var i = 0; i < TytMd380MemoryMap.ContactCount; i++)
+    {
+        var record = HamNetProgrammer.Core.Radios.TyT.Codecs.ContactRecordCodec.Decode(dump.GetContactRecord(i));
+        if (record.Name.Length == 0) continue;
+
+        count++;
+        Console.WriteLine(
+            $"[{i,4}] id={record.DmrId,-9} type={record.CallType,-7} (raw={record.RawCallType,-2}) " +
+            $"tone={record.ReceiveTone} '{record.Name}'");
+    }
+    Console.WriteLine($"Done. {count} contact(s) with a non-empty name out of {TytMd380MemoryMap.ContactCount} slots.");
+    return 0;
+}
+
+static TytMd380DumpReader LoadTytFixture(string[] cmdArgs)
+{
+    var dumpPath = cmdArgs.Length > 0
+        ? cmdArgs[0]
+        : Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "dumps", "tyt_20260718_150353.bin");
+    return TytMd380DumpReader.Load(Path.GetFullPath(dumpPath));
+}
+
+// Smoke test for Codecs.GroupListRecordCodec - see RunTytChannels' remarks.
+static int RunTytGroupLists(string[] cmdArgs)
+{
+    var dump = LoadTytFixture(cmdArgs);
+    var count = 0;
+    for (var i = 0; i < TytMd380MemoryMap.GroupListCount; i++)
+    {
+        var record = HamNetProgrammer.Core.Radios.TyT.Codecs.GroupListRecordCodec.Decode(dump.GetGroupListRecord(i));
+        if (record.Name.Length == 0) continue;
+        count++;
+        Console.WriteLine($"[{i,4}] '{record.Name}' members: [{string.Join(", ", record.MemberContactIndices)}]");
+    }
+    Console.WriteLine($"Done. {count} group list(s) with a non-empty name out of {TytMd380MemoryMap.GroupListCount} slots.");
+    return 0;
+}
+
+// Smoke test for Codecs.ScanListRecordCodec - see RunTytChannels' remarks.
+static int RunTytScanLists(string[] cmdArgs)
+{
+    var dump = LoadTytFixture(cmdArgs);
+    var count = 0;
+    for (var i = 0; i < TytMd380MemoryMap.ScanListCount; i++)
+    {
+        var record = HamNetProgrammer.Core.Radios.TyT.Codecs.ScanListRecordCodec.Decode(dump.GetScanListRecord(i));
+        if (record.Name.Length == 0) continue;
+        count++;
+        Console.WriteLine($"[{i,4}] '{record.Name}' p1={record.PriorityChannel1Index} p2={record.PriorityChannel2Index} txd={record.TxDesignatedChannelIndex} members: [{string.Join(", ", record.MemberChannelIndices)}]");
+    }
+    Console.WriteLine($"Done. {count} scan list(s) with a non-empty name out of {TytMd380MemoryMap.ScanListCount} slots.");
+    return 0;
+}
+
+// Smoke test for Codecs.ZoneRecordCodec - see RunTytChannels' remarks.
+static int RunTytZones(string[] cmdArgs)
+{
+    var dump = LoadTytFixture(cmdArgs);
+    var count = 0;
+    for (var i = 0; i < TytMd380MemoryMap.ZoneCount; i++)
+    {
+        var record = HamNetProgrammer.Core.Radios.TyT.Codecs.ZoneRecordCodec.Decode(dump.GetZoneRecord(i));
+        if (record.Name.Length == 0) continue;
+        count++;
+        Console.WriteLine($"[{i,4}] '{record.Name}' members: [{string.Join(", ", record.MemberChannelIndices)}]");
+    }
+    Console.WriteLine($"Done. {count} zone(s) with a non-empty name out of {TytMd380MemoryMap.ZoneCount} slots.");
+    return 0;
+}
+
+// Requires the dbPath to be given explicitly and be an already-existing file - deliberately no
+// "defaults to data/codeplug.db" convenience here (unlike every other tyt-* command), so this can
+// never be run against the real, live database by a bare/no-args invocation.
+static int RunTytImport(string[] importArgs)
+{
+    if (importArgs.Length < 2)
+    {
+        Console.WriteLine("Usage: HamNetProgrammer.Cli tyt-import <dumpPath> <dbPath>");
+        return 1;
+    }
+    var dumpPath = Path.GetFullPath(importArgs[0]);
+    var dbPath = Path.GetFullPath(importArgs[1]);
+    if (!File.Exists(dumpPath))
+    {
+        Console.WriteLine($"Dump file not found: {dumpPath}");
+        return 1;
+    }
+    if (!File.Exists(dbPath))
+    {
+        Console.WriteLine($"Database file not found: {dbPath} (this command never creates a new database - point it at an existing copy).");
+        return 1;
+    }
+
+    var dump = TytMd380DumpReader.Load(dumpPath);
+    using var db = HamNetProgrammer.Core.Data.CodeplugDatabase.OpenOrCreate(dbPath);
+    var result = TytMd380CodeplugImporter.Import(db, dump);
+
+    foreach (var category in result.Categories)
+    {
+        Console.WriteLine($"  {category.Category}: {category.Matched} matched, {category.New} new, {category.Skipped} skipped.");
+        foreach (var label in category.NewItemLabels)
+            Console.WriteLine($"    + {label}");
+    }
+    foreach (var warning in result.Warnings)
+        Console.WriteLine($"  Warning: {warning}");
+
+    Console.WriteLine("Done.");
+    return 0;
 }
 
 static int RunImport(string[] importArgs)

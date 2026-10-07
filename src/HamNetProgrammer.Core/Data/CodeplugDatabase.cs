@@ -173,6 +173,20 @@ public static class CodeplugDatabase
             RoamingEnabled INTEGER NOT NULL DEFAULT 1
         );
         INSERT OR IGNORE INTO RadioSettings (Id) VALUES (1);
+
+        -- Named, individual radios sharing this one codeplug library (e.g. two physical D878UVs -
+        -- Family alone can't tell them apart since the AT-D878UV identify command returns a
+        -- model/firmware string, not a serial number). Zones.TargetRadios stores a comma-separated
+        -- list of RadioProfiles.Name values (see ZoneRadioTargets) - Family says which encoder/write
+        -- path a profile uses; Name is what the user picks between at write time and what zones get
+        -- tagged with. Seeded with one profile per family (named after the family itself, e.g.
+        -- "AnyTone") so existing single-radio setups need no changes; add more profiles of the same
+        -- Family from the Zones page once you actually have a second physical unit.
+        CREATE TABLE IF NOT EXISTS RadioProfiles (
+            Id INTEGER PRIMARY KEY,
+            Name TEXT NOT NULL UNIQUE,
+            Family TEXT NOT NULL
+        );
         """;
 
     // Columns added to ScanLists after its initial release - CREATE TABLE IF NOT EXISTS won't add
@@ -192,6 +206,7 @@ public static class CodeplugDatabase
     private static readonly (string Column, string Definition)[] ZoneMigrationColumns =
     [
         ("IsActive", "INTEGER NOT NULL DEFAULT 1"),
+        ("TargetRadios", "TEXT NULL"),
     ];
 
     private static readonly (string Column, string Definition)[] RadioSettingsMigrationColumns =
@@ -229,7 +244,78 @@ public static class CodeplugDatabase
         MigrateColumns(connection, "RadioSettings", RadioSettingsMigrationColumns);
         MigrateColumns(connection, "Contacts", ContactsMigrationColumns);
         SeedContactSyncFingerprintIfUnset(connection);
+        SeedZoneTargetRadiosIfUnset(connection);
+        SeedRadioProfilesIfEmpty(connection);
         return connection;
+    }
+
+    // One profile per known family, named after the family itself - matches the exact strings
+    // SeedZoneTargetRadiosIfUnset above already wrote into Zones.TargetRadios, so a fresh
+    // RadioProfiles table lines up with existing zone tags with no data migration needed.
+    private static void SeedRadioProfilesIfEmpty(SqliteConnection connection)
+    {
+        using var checkCmd = connection.CreateCommand();
+        checkCmd.CommandText = "SELECT COUNT(*) FROM RadioProfiles;";
+        if (Convert.ToInt64(checkCmd.ExecuteScalar()) > 0) return;
+
+        foreach (var family in new[] { ZoneRadioTargets.AnyTone, ZoneRadioTargets.Md380 })
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.CommandText = "INSERT INTO RadioProfiles (Name, Family) VALUES ($name, $family);";
+            cmd.Parameters.AddWithValue("$name", family);
+            cmd.Parameters.AddWithValue("$family", family);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
+    // One-time, idempotent backfill for the TargetRadios column just added above. Every zone that
+    // existed before MD-380 support (2026-07-28) was, in practice, AnyTone-only - there was no
+    // other radio family sharing this schema until that day. The specific zone names below are the
+    // real, exact set TytMd380CodeplugImporter created/matched on its first real import that same
+    // day (dumps/tyt_20260718_150353.bin) - not a guess, and double-checked against both the actual
+    // decoded MD-380 dump (tyt-zones) and the live database's real zone list before writing this:
+    // 6 were newly created by that import (so unambiguously MD-380-only), and one ("Shark") already
+    // existed under that exact name and got matched rather than created, meaning its true origin is
+    // ambiguous - tagged for both rather than guessed wrong either way. (Note "GB7IN two" is one of
+    // the 6 new ones - there's no plain "GB7IN" zone at all, easy to misread as related to it.)
+    // Every other pre-existing zone gets tagged AnyTone-only, preserving exactly what it already
+    // meant to have no radio concept at all: written only to the one radio that could write zones
+    // at the time.
+    private static readonly string[] Md380OnlyZonesFromFirstImport =
+        ["GB3IN", "GB7DC", "PMR 446", "GB7IN two", "gb7sc", "fqb-star"];
+    private const string AmbiguousZoneFromFirstImport = "Shark";
+
+    private static void SeedZoneTargetRadiosIfUnset(SqliteConnection connection)
+    {
+        using var checkCmd = connection.CreateCommand();
+        checkCmd.CommandText = "SELECT COUNT(*) FROM Zones WHERE TargetRadios IS NOT NULL;";
+        if (Convert.ToInt64(checkCmd.ExecuteScalar()) > 0) return; // already backfilled (or every zone since tagged manually)
+
+        using var tx = connection.BeginTransaction();
+
+        void Tag(string name, string targets)
+        {
+            using var cmd = connection.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "UPDATE Zones SET TargetRadios = $targets WHERE Name = $name;";
+            cmd.Parameters.AddWithValue("$targets", targets);
+            cmd.Parameters.AddWithValue("$name", name);
+            cmd.ExecuteNonQuery();
+        }
+
+        foreach (var name in Md380OnlyZonesFromFirstImport)
+            Tag(name, ZoneRadioTargets.Md380);
+        Tag(AmbiguousZoneFromFirstImport, ZoneRadioTargets.Format([ZoneRadioTargets.AnyTone, ZoneRadioTargets.Md380]));
+
+        using (var defaultCmd = connection.CreateCommand())
+        {
+            defaultCmd.Transaction = tx;
+            defaultCmd.CommandText = "UPDATE Zones SET TargetRadios = $anytone WHERE TargetRadios IS NULL;";
+            defaultCmd.Parameters.AddWithValue("$anytone", ZoneRadioTargets.AnyTone);
+            defaultCmd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
     }
 
     // Routine writes always included the talkgroup list before "Sync Reference Data" existed, so

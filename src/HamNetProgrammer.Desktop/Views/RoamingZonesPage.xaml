@@ -42,6 +42,8 @@
                     <Button x:Name="NewButton" Content="New" Click="OnNewClicked" ToolTipService.ToolTip="New roaming zone" />
                     <Button x:Name="RenameButton" Content="Rename" Click="OnRenameClicked" ToolTipService.ToolTip="Rename selected roaming zone" />
                     <Button x:Name="DeleteButton" Content="Delete" Click="OnDeleteClicked" ToolTipService.ToolTip="Delete selected roaming zone" />
+                    <Button x:Name="DeleteMultipleButton" Content="Delete Multiple..." Click="OnDeleteMultipleClicked"
+                            ToolTipService.ToolTip="Pick several roaming zones to delete at once." />
                 </StackPanel>
             </Grid>
 

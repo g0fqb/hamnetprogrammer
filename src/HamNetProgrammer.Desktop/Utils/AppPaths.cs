@@ -28,6 +28,12 @@ public static class AppPaths
     // Matches the CLI's lookup-dmrid convention (7-day cache of radioid.net's ~17MB user CSV).
     public static string RadioIdCachePath => EnsureParent(Path.Combine(DataRoot, "data", "radioid_users.csv"));
 
+    // Per-radio-profile SHA-256 of the last region successfully written and committed - see
+    // LastWrittenRegionCache. Lives next to the codeplug DB, not inside diagnostics/ (which is one
+    // timestamped folder per write session) since this needs to persist and be looked up ACROSS
+    // sessions, not scoped to any single one.
+    public static string LastWrittenRegionsCachePath => EnsureParent(Path.Combine(DataRoot, "data", "last_write_regions.json"));
+
     // The dev tree already has these folders (git-ignored but present); an installed copy starts
     // with none of them, and SQLite/File APIs don't create missing parent directories themselves -
     // ensuring here, on every access, is cheap (Directory.CreateDirectory is a no-op if it already

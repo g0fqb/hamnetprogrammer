@@ -42,6 +42,8 @@
                     <Button x:Name="NewButton" Content="New" Click="OnNewClicked" ToolTipService.ToolTip="New scan list" />
                     <Button x:Name="RenameButton" Content="Rename" Click="OnRenameClicked" ToolTipService.ToolTip="Rename selected scan list" />
                     <Button x:Name="DeleteButton" Content="Delete" Click="OnDeleteClicked" ToolTipService.ToolTip="Delete selected scan list" />
+                    <Button x:Name="DeleteMultipleButton" Content="Delete Multiple..." Click="OnDeleteMultipleClicked"
+                            ToolTipService.ToolTip="Pick several scan lists to delete at once." />
                 </StackPanel>
             </Grid>
 

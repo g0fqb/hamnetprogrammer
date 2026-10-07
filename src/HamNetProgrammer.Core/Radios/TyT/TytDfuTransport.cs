@@ -54,8 +54,25 @@ public sealed class TytDfuTransport : IDisposable
     /// <see cref="EnterProgramMode"/> then <see cref="Identify"/> next.</summary>
     public void Open()
     {
-        var match = _context.List().FirstOrDefault(d => d.VendorId == VendorId && d.ProductId == ProductId)
-            ?? throw new InvalidOperationException(
+        // context.List() enumerates EVERY USB device on the system, not just TyT radios - every
+        // entry other than the one match must be disposed here and now, not left for the GC. A
+        // leaked IUsbDevice gets finalized on a background thread at some arbitrary later point,
+        // by which time _context (and the underlying libusb context those handles belong to) may
+        // already be gone - a native use-after-free that crashes the whole process with an access
+        // violation (confirmed via a real crash dump, 2026-08-16 - LibUsbDotNet.NativeMethods.
+        // UnrefDevice inside SafeHandle.Finalize on the finalizer thread). See AnyDeviceConnected's
+        // matching fix below - this was leaking on every single call, in both places.
+        var devices = _context.List();
+        IUsbDevice? match = null;
+        foreach (var device in devices)
+        {
+            if (match is null && device.VendorId == VendorId && device.ProductId == ProductId)
+                match = device;
+            else
+                device.Dispose();
+        }
+        if (match is null)
+            throw new InvalidOperationException(
                 $"No TyT-family radio found in DFU mode (VID {VendorId:x4}:PID {ProductId:x4}). " +
                 "The radio must be powered on in bootloader/DFU mode, and Windows must have it bound to a WinUSB driver (see Zadig) rather than its default driver.");
 
@@ -284,7 +301,17 @@ public sealed class TytDfuTransport : IDisposable
     /// bootloader ID, shared by unrelated devices) - only <see cref="Identify"/> can confirm that.</summary>
     public static bool AnyDeviceConnected()
     {
+        // See Open()'s matching remarks - every device this enumerates must be disposed before
+        // returning, not left for the GC to finalize later against a context that's already gone.
         using var context = new UsbContext();
-        return context.List().Any(d => d.VendorId == VendorId && d.ProductId == ProductId);
+        var devices = context.List();
+        try
+        {
+            return devices.Any(d => d.VendorId == VendorId && d.ProductId == ProductId);
+        }
+        finally
+        {
+            foreach (var device in devices) device.Dispose();
+        }
     }
 }

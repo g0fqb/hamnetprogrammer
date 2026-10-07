@@ -1,3 +1,4 @@
+using HamNetProgrammer.Core.Data;
 using HamNetProgrammer.Core.Radios.AnyTone.Codecs;
 using Microsoft.Data.Sqlite;
 
@@ -38,9 +39,15 @@ public static class AnyToneD878CodeplugEncoder
     // (renaming a channel, tweaking a zone) happen often - bundling the two meant every small edit
     // re-uploaded the whole reference list. See BuildTalkGroupsOnly for the separate, deliberate
     // "Sync Reference Data" path this now lives in instead (RadioPage).
-    public static List<EncodedRegion> Build(SqliteConnection db, List<string>? warnings = null, bool includeTalkGroups = false)
+    // writeRadioProfileName is a RadioProfiles.Name (see ZoneRadioTargets/RadioProfiles) - which
+    // physical AnyTone radio this write is for. Defaults to the family-name stand-in profile every
+    // database is seeded with, so callers that don't care about multi-radio setups (CLI smoke
+    // tests, single-AnyTone setups) keep working unchanged; RadioPage's real Write Codeplug passes
+    // whichever profile the user actually picked.
+    public static List<EncodedRegion> Build(SqliteConnection db, List<string>? warnings = null, bool includeTalkGroups = false, string? writeRadioProfileName = null)
     {
         var regions = new List<EncodedRegion>();
+        var radioProfileName = writeRadioProfileName ?? ZoneRadioTargets.AnyTone;
 
         var (scanListsEnabled, groupListsEnabled, roamingEnabled) = ReadListFeatureFlags(db);
 
@@ -50,7 +57,7 @@ public static class AnyToneD878CodeplugEncoder
         var groupListIndex = BuildGroupListIndex(db);
 
         regions.AddRange(EncodeChannels(db, contactIndex, radioIdIndex, scanListIndex, groupListIndex, scanListsEnabled, groupListsEnabled, warnings));
-        regions.AddRange(EncodeZones(db));
+        regions.AddRange(EncodeZones(db, radioProfileName));
         if (scanListsEnabled) regions.AddRange(EncodeScanLists(db));
         if (groupListsEnabled) regions.AddRange(EncodeGroupLists(db, contactIndex));
         if (roamingEnabled) regions.AddRange(EncodeRoaming(db));
@@ -326,16 +333,21 @@ public static class AnyToneD878CodeplugEncoder
     public const int WorkModeZoneAIndexOffset = 0x001F;
     public const int WorkModeZoneBIndexOffset = 0x0020;
 
-    private static IEnumerable<EncodedRegion> EncodeZones(SqliteConnection db)
+    private static IEnumerable<EncodedRegion> EncodeZones(SqliteConnection db, string radioProfileName)
     {
         var zonesBuffer = new byte[ZoneRecordCodec.MaxMembers > 0 ? 250 * 512 : 0];
         var namesBuffer = new byte[250 * 32];
         var usedBuffer = new byte[32];
 
         // Only active zones are written - see the Zones.IsActive remarks in CodeplugDatabase for why
-        // (parking a zone, e.g. "Home" while a "Travel" zone is active, without deleting it).
+        // (parking a zone, e.g. "Home" while a "Travel" zone is active, without deleting it). Also
+        // filtered by TargetRadios (see ZoneRadioTargets/RadioProfiles) now that the same Zones table
+        // can hold zones meant for a different radio - either a different family (MD-380) or a
+        // different physical unit of this same family - sharing this library. An untagged zone
+        // (TargetRadios NULL/empty) still matches every radio for backward compatibility, so this
+        // can't be a plain SQL WHERE clause; IncludesRadio has to run per-row in C#.
         using var zonesCmd = db.CreateCommand();
-        zonesCmd.CommandText = "SELECT Id, Name FROM Zones WHERE IsActive = 1 ORDER BY Id;";
+        zonesCmd.CommandText = "SELECT Id, Name, TargetRadios FROM Zones WHERE IsActive = 1 ORDER BY Id;";
         using var zonesReader = zonesCmd.ExecuteReader();
 
         var zoneIndex = 0;
@@ -343,6 +355,8 @@ public static class AnyToneD878CodeplugEncoder
         {
             var zoneId = zonesReader.GetInt64(0);
             var zoneName = zonesReader.GetString(1);
+            var targetRadios = zonesReader.IsDBNull(2) ? null : zonesReader.GetString(2);
+            if (!ZoneRadioTargets.IncludesRadio(targetRadios, radioProfileName)) continue;
 
             using var membersCmd = db.CreateCommand();
             membersCmd.CommandText = """

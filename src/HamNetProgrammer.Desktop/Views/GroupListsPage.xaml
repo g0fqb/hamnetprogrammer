@@ -21,16 +21,31 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Background="#1a232c" CornerRadius="6" Margin="0,0,10,0">
-                <ListView x:Name="GroupListListView" SelectionChanged="OnSelectionChanged" Padding="4">
-                    <ListView.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding}" FontFamily="Consolas" Padding="8,6"
-                                       TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding}" />
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
-            </Border>
+            <Grid Grid.Column="0" Margin="0,0,10,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0" Background="#1a232c" CornerRadius="6">
+                    <ListView x:Name="GroupListListView" SelectionChanged="OnSelectionChanged" Padding="4">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" FontFamily="Consolas" Padding="8,6"
+                                           TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding}" />
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </Border>
+
+                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6" Margin="0,8,0,0">
+                    <Button x:Name="NewButton" Content="New" Click="OnNewClicked" ToolTipService.ToolTip="New group list" />
+                    <Button x:Name="RenameButton" Content="Rename" Click="OnRenameClicked" ToolTipService.ToolTip="Rename selected group list" />
+                    <Button x:Name="DeleteButton" Content="Delete" Click="OnDeleteClicked" ToolTipService.ToolTip="Delete selected group list" />
+                    <Button x:Name="DeleteMultipleButton" Content="Delete Multiple..." Click="OnDeleteMultipleClicked"
+                            ToolTipService.ToolTip="Pick several group lists to delete at once." />
+                </StackPanel>
+            </Grid>
 
             <Border Grid.Column="1" Background="#1a232c" CornerRadius="6">
                 <Grid>

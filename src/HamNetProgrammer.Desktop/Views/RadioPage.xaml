@@ -68,8 +68,12 @@
                                     <StackPanel Spacing="8">
                                         <TextBlock Text="Write codeplug to radio" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" />
                                         <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
-                                                   Text="Encodes the current SQLite codeplug and writes it to the radio across several programming sessions. The radio will restart itself several times during this - that's expected, not an error - and returns to normal once it finishes." />
+                                                   Text="Sends the current codeplug to the radio. Parts that haven't changed since your last write to this radio are skipped automatically, so this is usually much quicker and restarts the radio fewer times - it will still restart at least once, that's expected, not an error." />
                                         <Button x:Name="WriteCodeplugButton" Content="Write Codeplug to Radio" Click="OnWriteCodeplugClicked" Background="#e0924a" Foreground="#10161d" FontWeight="SemiBold" />
+                                        <CheckBox x:Name="ForceFullWriteCheckBox" Content="Force a full write"
+                                                  ToolTipService.ToolTip="Turn this on if you've changed anything on the radio itself since your last write here (using its own menu or keypad), or if you're not sure this is the same radio you wrote to last time. It makes sure everything is sent fresh instead of trusting what was sent before - it will take longer and restart the radio more times, same as before this shortcut existed." />
+                                        <TextBlock FontSize="11" Foreground="#6b7580" TextWrapping="Wrap" FontStyle="Italic"
+                                                   Text="Note: a write can take longer and restart the radio more than usual right after updating this app, on the very first write to a radio, or when a talkgroup was added/removed since your last write - all expected, not errors." />
                                     </StackPanel>
                                 </Border>
 
@@ -114,9 +118,9 @@
                         <Border Background="#221a12" BorderBrush="#e0924a" BorderThickness="0,0,0,2" CornerRadius="6" Padding="14,10,14,14">
                             <StackPanel Spacing="10">
                                 <StackPanel Spacing="2">
-                                    <TextBlock Text="Raw Memory - Low-Level" FontSize="13" FontWeight="Bold" Foreground="#e0924a" />
+                                    <TextBlock Text="Raw Byte Access (Advanced)" FontSize="13" FontWeight="Bold" Foreground="#e0924a" />
                                     <TextBlock FontSize="11" Foreground="#8896a0" TextWrapping="Wrap"
-                                               Text="Exact radio bytes, for backup/recovery or extending support to other models - not decoded into the codeplug database above." />
+                                               Text="Exact radio bytes, for backup/recovery or extending support to other models - not decoded into the codeplug database on the left. About how the data is read/written, not about how much memory is free on your radio." />
                                 </StackPanel>
 
                                 <Border Background="#1a232c" CornerRadius="6" Padding="14">
@@ -196,9 +200,18 @@
                         <TextBlock x:Name="ConnectionStatusText" FontSize="12" Foreground="#dce6ea" Text="Not connected." />
                     </StackPanel>
 
+                    <!-- Two progress displays, not one (2026-08-16, user feedback that a single
+                         small status line at the very bottom was easy to miss entirely during a
+                         long, several-reboot write): OverallStageText/Bar is the big picture -
+                         "Step N of M: doing X" - across the whole multi-session operation.
+                         OperationStatusText/Bar underneath stays the finer-grained detail (bytes
+                         within the current region, elapsed time) it already was. -->
                     <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                        <ProgressBar x:Name="OperationProgressBar" Minimum="0" Maximum="1" Value="0" />
-                        <TextBlock x:Name="OperationStatusText" FontSize="12" Foreground="#8896a0" />
+                        <TextBlock x:Name="OverallStageText" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea"
+                                   TextTrimming="CharacterEllipsis" />
+                        <ProgressBar x:Name="OverallProgressBar" Minimum="0" Maximum="1" Value="0" Foreground="#e0924a" />
+                        <ProgressBar x:Name="OperationProgressBar" Minimum="0" Maximum="1" Value="0" Height="4" />
+                        <TextBlock x:Name="OperationStatusText" FontSize="11" Foreground="#8896a0" />
                     </StackPanel>
                 </Grid>
             </Grid>
