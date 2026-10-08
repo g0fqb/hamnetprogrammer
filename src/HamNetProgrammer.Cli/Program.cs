@@ -7,6 +7,7 @@ using HamNetProgrammer.Core.Import;
 using HamNetProgrammer.Core.Online;
 using HamNetProgrammer.Core.Planning;
 using HamNetProgrammer.Core.Radios.AnyTone;
+using HamNetProgrammer.Core.Radios.AtsMini;
 using HamNetProgrammer.Core.Radios.AnyTone.CallsignDb;
 using HamNetProgrammer.Core.Radios.AnyTone.Codecs;
 using HamNetProgrammer.Core.Radios.TyT;
@@ -116,6 +117,12 @@ if (args.Length > 0 && args[0].Equals("tyt-import", StringComparison.OrdinalIgno
 
 if (args.Length > 0 && args[0].Equals("bc125-test", StringComparison.OrdinalIgnoreCase))
     return RunBc125Test(args.Skip(1).ToArray());
+
+if (args.Length > 0 && args[0].Equals("atsmini-read", StringComparison.OrdinalIgnoreCase))
+    return RunAtsMiniRead(args.Skip(1).ToArray());
+
+if (args.Length > 0 && args[0].Equals("atsmini-write", StringComparison.OrdinalIgnoreCase))
+    return RunAtsMiniWrite(args.Skip(1).ToArray());
 
 var peekAddressArg = args.FirstOrDefault(a => a.StartsWith("peek=", StringComparison.OrdinalIgnoreCase));
 var pokeArg = args.FirstOrDefault(a => a.StartsWith("poke=", StringComparison.OrdinalIgnoreCase));
@@ -1980,6 +1987,105 @@ static int RunBc125Test(string[] testArgs)
             ? "ALL TEST CHANNELS MATCH - write path confirmed working on real hardware."
             : "At least one channel did NOT match - do not trust this write path yet.");
         return allMatch ? 0 : 1;
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Error: {ex.Message}");
+        return 1;
+    }
+}
+
+// ATS-Mini (H.J. Berndt firmware) memory export. Read-only: prints the status line and every used
+// memory slot, and optionally saves them in the radio's own import format so the file can be
+// edited and sent back with atsmini-write.
+static int RunAtsMiniRead(string[] readArgs)
+{
+    if (readArgs.Length < 1)
+    {
+        Console.WriteLine("Usage: HamNetProgrammer.Cli atsmini-read <port> [outFile]");
+        return 1;
+    }
+
+    using var radio = new AtsMiniTransport(readArgs[0]);
+    try
+    {
+        radio.Open();
+        var status = radio.GetStatus();
+        Console.WriteLine($"Radio: {status.FrequencyDisplay} {status.ModeName} ({status.BandName}), battery {status.BatteryVolts} V");
+        Console.WriteLine($"  raw status: {status.Raw}");
+
+        var memories = radio.ReadMemories();
+        Console.WriteLine($"{memories.Count} memory slot(s) in use:");
+        foreach (var m in memories)
+            Console.WriteLine($"  M{m.SlotDisplay}  {m.FrequencyDisplay,-11} {m.ModeDisplay,-4} {m.BandDisplay,-4} bfo {m.Bfo}");
+
+        if (readArgs.Length > 1)
+        {
+            File.WriteAllLines(readArgs[1], AtsMiniMemory.ToFileLines(memories));
+            Console.WriteLine($"Saved to {readArgs[1]}");
+        }
+        return 0;
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Error: {ex.Message}");
+        return 1;
+    }
+}
+
+// ATS-Mini (H.J. Berndt firmware) memory upload with read-back verify. Only the slots in the file
+// are touched - the radio's import is a selective overwrite - and the full memory list is read and
+// printed BEFORE writing so nothing is silently lost.
+static int RunAtsMiniWrite(string[] writeArgs)
+{
+    if (writeArgs.Length < 2)
+    {
+        Console.WriteLine("Usage: HamNetProgrammer.Cli atsmini-write <port> <memFile>");
+        Console.WriteLine("  memFile: first line 9999, then slot,freq,band,mode,bfo per line ('#' starts a comment).");
+        return 1;
+    }
+
+    var (toWrite, warnings) = AtsMiniMemory.ParseFile(File.ReadAllLines(writeArgs[1]));
+    foreach (var w in warnings) Console.WriteLine($"Warning: {w}");
+    if (toWrite.Count == 0)
+    {
+        Console.WriteLine("No memories in file.");
+        return 1;
+    }
+
+    using var radio = new AtsMiniTransport(writeArgs[0]);
+    try
+    {
+        radio.Open();
+        radio.GetStatus();
+
+        var before = radio.ReadMemories();
+        Console.WriteLine($"Before: {before.Count} slot(s) in use.");
+        foreach (var m in toWrite)
+        {
+            var existing = before.FirstOrDefault(b => b.Slot == m.Slot);
+            if (existing is not null && existing != m)
+                Console.WriteLine($"  M{m.SlotDisplay} will change: {existing.ToLine()} -> {m.ToLine()}");
+        }
+
+        Console.WriteLine($"Writing {toWrite.Count} memory slot(s)...");
+        radio.WriteMemories(toWrite);
+
+        var after = radio.ReadMemories();
+        var mismatches = toWrite.Where(m => !after.Contains(m)).ToList();
+        foreach (var m in mismatches)
+            Console.WriteLine($"  MISMATCH M{m.SlotDisplay}: wrote {m.ToLine()}, read {after.FirstOrDefault(a => a.Slot == m.Slot)?.ToLine() ?? "(empty)"}");
+
+        var untouched = before.Where(b => toWrite.All(w => w.Slot != b.Slot)).ToList();
+        var lost = untouched.Where(b => !after.Contains(b)).ToList();
+        foreach (var m in lost)
+            Console.WriteLine($"  UNEXPECTED CHANGE M{m.SlotDisplay}: was {m.ToLine()}, not in file, now {after.FirstOrDefault(a => a.Slot == m.Slot)?.ToLine() ?? "(empty)"}");
+
+        var ok = mismatches.Count == 0 && lost.Count == 0;
+        Console.WriteLine(ok
+            ? $"All {toWrite.Count} slot(s) verified; {untouched.Count} other slot(s) unchanged."
+            : "Verification FAILED - see above.");
+        return ok ? 0 : 1;
     }
     catch (Exception ex)
     {

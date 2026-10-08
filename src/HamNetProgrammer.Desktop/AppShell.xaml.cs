@@ -82,6 +82,7 @@ public class AppShell : Window
             CreateNavItem("Radio", Glyphs.IconRadio, "radio"),
             CreateNavItem("Scanner", Glyphs.IconScanner, "scanner"),
             CreateNavItem("MD-380", Glyphs.IconRadio, "md380"),
+            CreateNavItem("ATS-Mini", Glyphs.IconRadio, "atsmini"),
             CreateNavItem("Settings", Glyphs.IconSettings, "settings"),
             CreateNavItem("Help", Glyphs.IconHelp, "help"),
         };
@@ -325,6 +326,9 @@ public class AppShell : Window
                 break;
             case "md380":
                 _contentFrame.Navigate(typeof(Md380Page));
+                break;
+            case "atsmini":
+                _contentFrame.Navigate(typeof(AtsMiniPage));
                 break;
             case "settings":
                 _contentFrame.Navigate(typeof(RadioSettingsPage));

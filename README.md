@@ -52,6 +52,7 @@ feature in the app until that changes. Not yet a general release - see [Roadmap]
 | AnyTone AT-D878UV | Read, Write Codeplug, and Restore Previous Codeplug are hardware-verified and reliable. Restore Radio Memory (full-dump restore) works but has a real corruption history and no automated tests yet - see [Status](#status). |
 | AnyTone AT-D868UV / AT-D578UV / AT-D890UV | Believed protocol-compatible (same vendor SDK family) but **not hardware-verified** - writes require typed confirmation of the risk. Read-only memory-map contribution is the safest way to help extend real support. |
 | TYT MD-380 / MD-390 / MD-UV380 / MD-UV390 / MD2017, Baofeng DM-1701 | DFU-mode transport layer proven against real MD-380 hardware (see `HamNetProgrammer.Cli`'s `tyt-identify`/`tyt-dump` commands) - **read-only, CLI-only, no codeplug decode/write yet.** The protocol itself is documented by qdmr (see its `tyt_codeplug.cc`), just not wired into the desktop app or GUI. |
+| ATS-Mini SI4732 receiver (H.J. Berndt firmware only) | Read and write the 64 memory slots over USB, with read-back verify - tested on an ATS-Mini V4 with HJB's 1 Oct 2026 build. **Not for the open-source esp32-si4732/ats-mini firmware**, which uses a different protocol. HJB's firmware changes often, so newer builds may need rechecking. |
 
 ## Architecture
 
@@ -60,6 +61,7 @@ feature in the app until that changes. Not yet a general release - see [Roadmap]
   - `Radios/AnyTone/` - the AT-D878UV's serial (COM-port) protocol, encoder/decoder, and
     read-modify-write handling for flash regions shared with other data.
   - `Radios/TyT/` - the MD-380-family DFU/USB protocol (`TytDfuTransport`), transport-layer only.
+  - `Radios/AtsMini/` - the ATS-Mini's serial protocol under H.J. Berndt's firmware (memory export/import, one command per ~6 s).
   - `Online/` - talkgroup import from the shared backend.
   - `Diagnostics/` - write-session audit logging, risk-tier catalog, diagnostic report packaging.
 - `src/HamNetProgrammer.Desktop` - the WinUI3 application.
@@ -111,6 +113,8 @@ For hardware testing without the full UI:
 dotnet run --project src/HamNetProgrammer.Cli -- COM5              # read-only handshake + dump
 dotnet run --project src/HamNetProgrammer.Cli -- write-codeplug COM5
 dotnet run --project src/HamNetProgrammer.Cli -- tyt-identify      # MD-380-family, DFU mode
+dotnet run --project src/HamNetProgrammer.Cli -- atsmini-read COM3 mem.txt   # ATS-Mini memories
+dotnet run --project src/HamNetProgrammer.Cli -- atsmini-write COM3 mem.txt  # write + verify
 ```
 
 ## Contributing a memory-map sample
