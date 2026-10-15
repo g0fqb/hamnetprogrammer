@@ -16,6 +16,12 @@ public class AppShell : Window
     private static readonly SolidColorBrush ConnectedBrush = new(Microsoft.UI.ColorHelper.FromArgb(255, 0x4c, 0xaf, 0x50));
     private static readonly SolidColorBrush SettlingBrush = new(Microsoft.UI.ColorHelper.FromArgb(255, 0xff, 0xb7, 0x4d));
 
+    // Smallest page area the pages were laid out for (Zones' list column + channel table is the
+    // widest); below this the page scrolls rather than squeezing. Fits a 1024x768 screen with
+    // the menu collapsed to icons.
+    private const double MinPageWidth = 940;
+    private const double MinPageHeight = 600;
+
     private readonly Frame _contentFrame;
     private readonly NavigationView _navView;
     private readonly Grid _rootGrid;
@@ -58,7 +64,11 @@ public class AppShell : Window
         {
             IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed,
             IsPaneToggleButtonVisible = true,
-            PaneDisplayMode = NavigationViewPaneDisplayMode.Left,
+            // Auto: full menu on wide windows, icons only below 1280px so a low-res screen
+            // (e.g. a 1024x768 VM) doesn't lose 200px of page to the menu. The default 1008px
+            // threshold left the full menu showing at 1024 and cut off the right of most pages.
+            PaneDisplayMode = NavigationViewPaneDisplayMode.Auto,
+            ExpandedModeThresholdWidth = 1280,
             IsSettingsVisible = false,
             OpenPaneLength = 200,
             Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0x10, 0x16, 0x1d)),
@@ -91,8 +101,27 @@ public class AppShell : Window
 
         _contentFrame = new Frame();
 
+        // Small screens (e.g. a VMware guest at 1024x768): maximizing alone isn't enough - pages
+        // laid out for a desktop monitor got squeezed until buttons and form fields were cut off,
+        // with nothing to scroll. Give the page a minimum size and let the whole page scroll when
+        // the window is smaller than that. The frame is sized to the viewport otherwise, so
+        // pages' own lists still fill the window and scroll internally as before.
+        var pageScroller = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollMode = ScrollMode.Auto,
+            VerticalScrollMode = ScrollMode.Auto,
+            Content = _contentFrame,
+        };
+        pageScroller.SizeChanged += (_, e) =>
+        {
+            _contentFrame.Width = Math.Max(e.NewSize.Width, MinPageWidth);
+            _contentFrame.Height = Math.Max(e.NewSize.Height, MinPageHeight);
+        };
+
         var contentWrapper = new Grid();
-        contentWrapper.Children.Add(_contentFrame);
+        contentWrapper.Children.Add(pageScroller);
 
         var topRightButtons = new StackPanel
         {
