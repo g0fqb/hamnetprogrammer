@@ -34,6 +34,14 @@ public static class AppPaths
     // sessions, not scoped to any single one.
     public static string LastWrittenRegionsCachePath => EnsureParent(Path.Combine(DataRoot, "data", "last_write_regions.json"));
 
+    // RT-950 Pro (Ferrite) page: its saved choices, and where "Download Latest List" keeps ukrepeater.net's CSV.
+    public static string FerriteSettingsPath => EnsureParent(Path.Combine(DataRoot, "data", "ferrite_export.json"));
+    public static string FerriteDownloadsDirectory => EnsureDirectory(Path.Combine(DataRoot, "data", "ferrite"));
+
+    // Default export folder: somewhere the user will find it, not the app's data folder.
+    public static string FerriteDefaultOutputDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "HamNetProgrammer", "RT-950 Pro");
+
     // The dev tree already has these folders (git-ignored but present); an installed copy starts
     // with none of them, and SQLite/File APIs don't create missing parent directories themselves -
     // ensuring here, on every access, is cheap (Directory.CreateDirectory is a no-op if it already

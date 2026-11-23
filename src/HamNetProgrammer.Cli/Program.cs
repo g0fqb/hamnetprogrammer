@@ -8,6 +8,7 @@ using HamNetProgrammer.Core.Online;
 using HamNetProgrammer.Core.Planning;
 using HamNetProgrammer.Core.Radios.AnyTone;
 using HamNetProgrammer.Core.Radios.AtsMini;
+using HamNetProgrammer.Core.Radios.Ferrite;
 using HamNetProgrammer.Core.Radios.AnyTone.CallsignDb;
 using HamNetProgrammer.Core.Radios.AnyTone.Codecs;
 using HamNetProgrammer.Core.Radios.TyT;
@@ -123,6 +124,9 @@ if (args.Length > 0 && args[0].Equals("atsmini-read", StringComparison.OrdinalIg
 
 if (args.Length > 0 && args[0].Equals("atsmini-write", StringComparison.OrdinalIgnoreCase))
     return RunAtsMiniWrite(args.Skip(1).ToArray());
+
+if (args.Length > 0 && args[0].Equals("ferrite-export", StringComparison.OrdinalIgnoreCase))
+    return RunFerriteExport(args.Skip(1).ToArray());
 
 var peekAddressArg = args.FirstOrDefault(a => a.StartsWith("peek=", StringComparison.OrdinalIgnoreCase));
 var pokeArg = args.FirstOrDefault(a => a.StartsWith("poke=", StringComparison.OrdinalIgnoreCase));
@@ -2092,4 +2096,62 @@ static int RunAtsMiniWrite(string[] writeArgs)
         Console.WriteLine($"Error: {ex.Message}");
         return 1;
     }
+}
+
+static int RunFerriteExport(string[] a)
+{
+    if (a.Length < 1)
+    {
+        Console.WriteLine("Usage: HamNetProgrammer.Cli ferrite-export <outDir> [options]");
+        Console.WriteLine("  --callsign G0FQB  --locator IO93FD  [--radius 45]");
+        Console.WriteLine("  --repeaters <ukrepeater csvcreate8.csv | download>");
+        Console.WriteLine("  --zone \"Zone name=<frequency list csv>\"   (repeatable; UKAFG exports)");
+        Console.WriteLine("  --no-simplex  --no-pmr");
+        return 1;
+    }
+
+    var o = new FerriteExportOptions();
+    var lists = new List<FerriteListSource>();
+    for (var i = 1; i < a.Length; i++)
+    {
+        string Next() => i + 1 < a.Length ? a[++i] : throw new ArgumentException($"{a[i]} needs a value");
+        switch (a[i].ToLowerInvariant())
+        {
+            case "--callsign": o = o with { Callsign = Next() }; break;
+            case "--locator": o = o with { Locator = Next() }; break;
+            case "--radius": o = o with { RadiusKm = double.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture) }; break;
+            case "--repeaters": o = o with { RepeaterListPath = Next() }; break;
+            case "--no-simplex": o = o with { IncludeSimplex = false }; break;
+            case "--no-pmr": o = o with { IncludePmr446 = false }; break;
+            case "--zone":
+                var spec = Next();
+                var eq = spec.IndexOf('=');
+                if (eq < 1) throw new ArgumentException($"--zone expects \"Name=path\", got '{spec}'");
+                lists.Add(new(spec[..eq].Trim(), spec[(eq + 1)..].Trim().Trim('"')));
+                break;
+            default: Console.WriteLine($"Unknown option {a[i]}"); return 1;
+        }
+    }
+    o = o with { Lists = lists };
+
+    if (string.Equals(o.RepeaterListPath, "download", StringComparison.OrdinalIgnoreCase))
+    {
+        var dest = Path.Combine(a[0], $"ukrepeater_{DateTime.Now:yyyy-MM-dd}.csv");
+        FerriteExport.DownloadRepeaterListAsync(dest).GetAwaiter().GetResult();
+        Console.WriteLine($"Downloaded repeater list to {dest}");
+        o = o with { RepeaterListPath = dest };
+    }
+
+    var plan = FerriteExport.BuildPlan(o);
+    var result = FerriteExport.Write(plan, o.Callsign, a[0]);
+
+    Console.WriteLine($"{plan.Zones.Count} zone(s), {plan.ChannelCount} channel(s):");
+    foreach (var z in plan.Zones) Console.WriteLine($"  {z.Name,-16} {z.Channels.Count,4}");
+    if (plan.Notes.Count > 0)
+    {
+        Console.WriteLine($"\n{plan.Notes.Count} note(s):");
+        foreach (var note in plan.Notes) Console.WriteLine($"  {note}");
+    }
+    Console.WriteLine($"\nWrote {result.FerritePath}\nCHIRP CSV per zone in {result.ChirpDirectory}");
+    return 0;
 }

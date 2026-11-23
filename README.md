@@ -53,6 +53,7 @@ feature in the app until that changes. Not yet a general release - see [Roadmap]
 | AnyTone AT-D868UV / AT-D578UV / AT-D890UV | Believed protocol-compatible (same vendor SDK family) but **not hardware-verified** - writes require typed confirmation of the risk. Read-only memory-map contribution is the safest way to help extend real support. |
 | TYT MD-380 / MD-390 / MD-UV380 / MD-UV390 / MD2017, Baofeng DM-1701 | DFU-mode transport layer proven against real MD-380 hardware (see `HamNetProgrammer.Cli`'s `tyt-identify`/`tyt-dump` commands) - **read-only, CLI-only, no codeplug decode/write yet.** The protocol itself is documented by qdmr (see its `tyt_codeplug.cc`), just not wired into the desktop app or GUI. |
 | ATS-Mini SI4732 receiver (H.J. Berndt firmware only) | Read and write the 64 memory slots over USB, with read-back verify - tested on an ATS-Mini V4 with HJB's 1 Oct 2026 build. **Not for the open-source esp32-si4732/ats-mini firmware**, which uses a different protocol. HJB's firmware changes often, so newer builds may need rechecking. |
+| Radtel RT-950 Pro (Ferrite firmware only) | Builds a channel file (`.ferrite`) for Ferrite Console to write, plus a CHIRP CSV per zone: local analogue 2 m/70 cm repeaters from ukrepeater.net (picked by distance from your locator), simplex, PMR446 (receive only) and UKAFG scanner lists as receive-only zones. Checked against Ferrite's own validation code. HamNetProgrammer doesn't talk to the radio itself; Ferrite Console does the writing. **Not for Radtel's stock firmware.** |
 
 ## Architecture
 
@@ -62,6 +63,7 @@ feature in the app until that changes. Not yet a general release - see [Roadmap]
     read-modify-write handling for flash regions shared with other data.
   - `Radios/TyT/` - the MD-380-family DFU/USB protocol (`TytDfuTransport`), transport-layer only.
   - `Radios/AtsMini/` - the ATS-Mini's serial protocol under H.J. Berndt's firmware (memory export/import, one command per ~6 s).
+  - `Radios/Ferrite/` - RT-950 Pro under Ferrite firmware: `.ferrite` codeplug writer (format v2, 41-byte channel / 26-byte zone records), CHIRP CSV writer, UKAFG + ukrepeater.net readers.
   - `Online/` - talkgroup import from the shared backend.
   - `Diagnostics/` - write-session audit logging, risk-tier catalog, diagnostic report packaging.
 - `src/HamNetProgrammer.Desktop` - the WinUI3 application.
@@ -115,6 +117,7 @@ dotnet run --project src/HamNetProgrammer.Cli -- write-codeplug COM5
 dotnet run --project src/HamNetProgrammer.Cli -- tyt-identify      # MD-380-family, DFU mode
 dotnet run --project src/HamNetProgrammer.Cli -- atsmini-read COM3 mem.txt   # ATS-Mini memories
 dotnet run --project src/HamNetProgrammer.Cli -- atsmini-write COM3 mem.txt  # write + verify
+dotnet run --project src/HamNetProgrammer.Cli -- ferrite-export out --callsign G0ABC --locator IO93FD --repeaters download --zone "Mil Today=mil.csv"  # RT-950 Pro (Ferrite)
 ```
 
 ## Contributing a memory-map sample

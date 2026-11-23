@@ -93,6 +93,7 @@ public class AppShell : Window
             CreateNavItem("Scanner", Glyphs.IconScanner, "scanner"),
             CreateNavItem("MD-380", Glyphs.IconRadio, "md380"),
             CreateNavItem("ATS-Mini", Glyphs.IconRadio, "atsmini"),
+            CreateNavItem("RT-950 Pro", Glyphs.IconRadio, "ferrite"),
             CreateNavItem("Settings", Glyphs.IconSettings, "settings"),
             CreateNavItem("Help", Glyphs.IconHelp, "help"),
         };
@@ -358,6 +359,9 @@ public class AppShell : Window
                 break;
             case "atsmini":
                 _contentFrame.Navigate(typeof(AtsMiniPage));
+                break;
+            case "ferrite":
+                _contentFrame.Navigate(typeof(FerritePage));
                 break;
             case "settings":
                 _contentFrame.Navigate(typeof(RadioSettingsPage));
