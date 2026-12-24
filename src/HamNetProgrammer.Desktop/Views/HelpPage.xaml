@@ -12,15 +12,13 @@
 
             <Border Background="#1a232c" CornerRadius="8" Padding="16" BorderBrush="#ffb74d" BorderThickness="1">
                 <StackPanel Spacing="10">
-                    <TextBlock Text="Support" FontSize="16" FontWeight="Bold" Foreground="#ffb74d" />
+                    <TextBlock Text="About" FontSize="16" FontWeight="Bold" Foreground="#ffb74d" />
                     <TextBlock Foreground="#dddddd" FontSize="13" TextWrapping="Wrap">
                         HamNetProgrammer is a free, open-source codeplug tool for the AnyTone
-                        AT-D878UV. It stores your whole codeplug in an open SQLite database, so
+                        AT-D878UVII. It stores your whole codeplug in an open SQLite database, so
                         Zones, Scan Lists, Group Lists and Roaming Zones stay linked by identity
-                        and survive reorganizing your channels. If it's useful to you, the
-                        Support button funds continued development - and Follow us on Facebook
-                        for updates on this and the other tools in the same series (PacketCluster/
-                        Ham Net Global, SOARC Globe).
+                        and survive reorganizing your channels. Follow us on Facebook
+                        for updates.
                     </TextBlock>
                 </StackPanel>
             </Border>

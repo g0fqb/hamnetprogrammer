@@ -139,7 +139,6 @@ public class AppShell : Window
             Margin = new Thickness(0, 6, 10, 0),
         };
         topRightButtons.Children.Add(BuildFollowUsButton());
-        topRightButtons.Children.Add(BuildDonateButton());
         contentWrapper.Children.Add(topRightButtons);
 
         // Nag banner, not a forced update - the backend keeps its API backwards compatible across
@@ -257,32 +256,10 @@ public class AppShell : Window
         _connectionStatusText.Text = text;
     });
 
-    private static UIElement BuildDonateButton()
-    {
-        var btn = new Button
-        {
-            Content = Glyphs.Heart + " Support",
-            Padding = new Thickness(10, 4, 10, 4),
-            FontSize = 12,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0xff, 0xb7, 0x4d)),
-            Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(40, 0xff, 0xb7, 0x4d)),
-            BorderBrush = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(100, 0xff, 0xb7, 0x4d)),
-            CornerRadius = new CornerRadius(14),
-            IsHitTestVisible = true,
-        };
-        btn.Click += async (_, _) =>
-        {
-            await Launcher.LaunchUriAsync(
-                new Uri("https://www.paypal.com/donate?business=removed&currency_code=GBP&item_name=HamNetProgrammer"));
-        };
-        return btn;
-    }
-
     // Cross-promotes the other tools in the "Ham Net" stable (PacketCluster/Ham Net Global,
     // SOARC Globe, etc.) via a shared Facebook group where the user posts updates on each -
     // deliberately just a link/icon, not full marketing copy, since this is a low-key "by the
-    // way" next to Support, not the app's main pitch.
+    // way", not the app's main pitch.
     private static UIElement BuildFollowUsButton()
     {
         var btn = new Button
