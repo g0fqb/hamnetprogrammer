@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using HamNetProgrammer.Core.Data;
 using HamNetProgrammer.Core.Online;
+using HamNetProgrammer.Core.Planning;
 using HamNetProgrammer.Desktop.Utils;
 using Microsoft.Data.Sqlite;
 
@@ -380,18 +381,21 @@ public sealed partial class ZonesPage : Page
         using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
         var zoneId = GetZoneId(db, zoneName);
 
-        var candidates = ChannelQueries.GetChannelsNotIn(db, "ZoneChannels", "ZoneId", zoneId);
-        if (NetworkDirectory.GetZoneNetwork(db, zoneId) is { } network)
-        {
-            // Don't offer a channel whose talkgroup this zone's hotspot can't reach.
-            var unusable = NetworkDirectory.FindProblems(db, network).Select(p => p.ChannelId).ToHashSet();
-            candidates = candidates.Where(c => !unusable.Contains(c.ChannelId)).ToList();
-        }
-        var picked = await ChannelPickerDialog.ShowAsync(this.XamlRoot, candidates);
-        if (picked is null) return;
+        var choice = await ZoneChannelPickerDialog.ShowAsync(this.XamlRoot, zoneName,
+            ZoneChannelFit.DescribeZone(db, zoneId), ZoneChannelFit.GetCandidates(db, zoneId));
+        if (choice is null) return;
+        var picked = choice.Channel;
 
         try
         {
+            if (choice.MakeCopy)
+            {
+                var copyName = ZoneChannelFit.CopyIntoZone(db, zoneId, picked.ChannelId);
+                LoadZones(zoneName);
+                LoadChannels($"Added '{copyName}', copied from '{picked.Name}'.");
+                return;
+            }
+
             using var insertCmd = db.CreateCommand();
             insertCmd.CommandText = """
                 INSERT INTO ZoneChannels (ZoneId, ChannelId, Position)

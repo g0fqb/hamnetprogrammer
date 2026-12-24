@@ -38,6 +38,8 @@
                         "Network..." sets which DMR network the zone's hotspot is on (Brandmeister,
                         FreeDMR or TGIF): only that network's talkgroups are then offered, and
                         channels that won't work on it are marked.
+                        "Add Existing Channel..." lists the channels that suit the zone; one set up
+                        for a different hotspot can be copied to match it.
                     </TextBlock>
                 </StackPanel>
             </Border>
