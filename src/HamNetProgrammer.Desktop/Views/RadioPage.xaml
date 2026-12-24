@@ -73,7 +73,7 @@
                                         <Button x:Name="WriteCodeplugButton" Content="Write Codeplug to Radio" Click="OnWriteCodeplugClicked" Background="#e0924a" Foreground="#10161d" FontWeight="SemiBold" />
                                         <CheckBox x:Name="ForceFullWriteCheckBox" Content="Force a full write"
                                                   ToolTipService.ToolTip="Turn this on if you've changed anything on the radio itself since your last write here (using its own menu or keypad), or if you're not sure this is the same radio you wrote to last time. It makes sure everything is sent fresh instead of trusting what was sent before - it will take longer and restart the radio more times, same as before this shortcut existed." />
-                                        <CheckBox x:Name="FastWriteCheckBox" Content="Fast write (trial)"
+                                        <CheckBox x:Name="FastWriteCheckBox" Content="Fast write (trial)" Click="OnFastWriteClicked"
                                                   ToolTipService.ToolTip="Sends everything in one go, so the radio restarts about twice instead of many times. It still takes a full backup first and checks everything afterwards. This is new: use it on a radio you can spare until it has proved itself. Leave it off for the usual method." />
                                         <TextBlock FontSize="11" Foreground="#6b7580" TextWrapping="Wrap" FontStyle="Italic"
                                                    Text="Note: a write can take longer and restart the radio more than usual right after updating this app, on the very first write to a radio, or when a talkgroup was added/removed since your last write - all expected, not errors." />

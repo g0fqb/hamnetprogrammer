@@ -34,6 +34,9 @@ public static class AppPaths
     // sessions, not scoped to any single one.
     public static string LastWrittenRegionsCachePath => EnsureParent(Path.Combine(DataRoot, "data", "last_write_regions.json"));
 
+    /// <summary>This file existing means "Fast write" was left ticked on the AnyTone page.</summary>
+    public static string FastWriteTickedPath => EnsureParent(Path.Combine(DataRoot, "data", "fast_write_ticked"));
+
     // RT-950 Pro (Ferrite) page: its saved choices, and where "Download Latest List" keeps ukrepeater.net's CSV.
     public static string FerriteSettingsPath => EnsureParent(Path.Combine(DataRoot, "data", "ferrite_export.json"));
     public static string FerriteDownloadsDirectory => EnsureDirectory(Path.Combine(DataRoot, "data", "ferrite"));
