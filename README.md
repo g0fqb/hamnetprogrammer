@@ -58,10 +58,20 @@ You need 64-bit Windows 10 or 11, and the radio's USB cable.
 
 ## What goes over the internet
 
-Your codeplug stays on your PC. The app fetches talkgroup lists and checks for new versions from this
-project's server, and gets callsign lists from radioid.net. If you press **Send Diagnostic Report** or
-**Contribute Memory Sample**, the file goes to the author by email, and it includes a copy of what was
-in your radio.
+Your codeplug stays on your PC. The app uses:
+
+- **This project's own server** for the talkgroup lists. It collects them from Brandmeister, FreeDMR and
+  TGIF, so the app always has one place to ask. If the server is down, the app goes to the networks
+  directly. The server also looks up callsigns and DMR IDs, and tells the app when there is a new version.
+- **radioid.net** for the worldwide callsign list.
+- **ukrepeater.net** for UK repeaters, on the RT-950 Pro page.
+
+If you press **Send Diagnostic Report** or **Contribute Memory Sample**, the file goes through the server
+to the author by email, and it includes a copy of what was in your radio.
+
+**Airband and other scanner lists aren't included.** You can import your own, such as the lists UKAFG
+provides, on the Scanner and RT-950 Pro pages. They stay on your PC, so import a newer one when you
+want to update them.
 
 ## Help and problems
 
