@@ -262,7 +262,10 @@ public sealed partial class ZonesPage : Page
     {
         if (ZoneListView.SelectedItem is not ZoneRow zone) return;
 
-        var network = await ZoneNetworkDialog.ShowAsync(this.XamlRoot, zone.Name, zone.Network);
+        List<string> networks;
+        using (var listDb = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath))
+            networks = NetworkDirectory.GetNetworks(listDb);
+        var network = await ZoneNetworkDialog.ShowAsync(this.XamlRoot, networks, zone.Name, zone.Network);
         if (network is null) return; // cancelled
 
         try

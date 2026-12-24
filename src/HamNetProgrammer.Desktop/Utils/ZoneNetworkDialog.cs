@@ -10,16 +10,16 @@ public static class ZoneNetworkDialog
     private const string NotSet = "Not set (offer every network)";
 
     /// <returns>The network's name, "" for not set, or null if cancelled.</returns>
-    public static async Task<string?> ShowAsync(XamlRoot xamlRoot, string zoneName, string? current)
+    public static async Task<string?> ShowAsync(XamlRoot xamlRoot, IReadOnlyList<string> networks, string zoneName, string? current)
     {
-        // Plain RadioButtons rather than the grouped RadioButtons control, which opened with nothing
-        // selected here - OK would then have cleared the zone's setting.
-        var buttons = NetworkDirectory.Networks.Prepend(NotSet)
-            .Select(n => new RadioButton { Content = n, GroupName = "ZoneNetwork", IsChecked = n == (current ?? NotSet) })
-            .ToList();
+        // A drop-down, not radio buttons: those can get selected just by taking focus when the dialog
+        // opens, so an untouched OK sometimes cleared the zone's setting.
+        var combo = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var choice in networks.Prepend(NotSet)) combo.Items.Add(choice);
+        combo.SelectedIndex = Math.Max(0, combo.Items.IndexOf(current ?? NotSet));
 
         var panel = new StackPanel { Spacing = 8 };
-        foreach (var button in buttons) panel.Children.Add(button);
+        panel.Children.Add(combo);
         panel.Children.Add(new TextBlock
         {
             Text = "Pick the network this zone's hotspot is connected to. Only that network's talkgroups are then offered, "
@@ -41,7 +41,6 @@ public static class ZoneNetworkDialog
             XamlRoot = xamlRoot,
         };
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
-        var chosen = buttons.FirstOrDefault(b => b.IsChecked == true)?.Content as string;
-        return chosen is null ? null : chosen == NotSet ? "" : chosen;
+        return combo.SelectedItem is not string chosen ? null : chosen == NotSet ? "" : chosen;
     }
 }

@@ -7,7 +7,9 @@ namespace HamNetProgrammer.Core.Online;
 public sealed record NetworkTalkGroup(long DmrId, string Name, string Network);
 
 /// <summary>
-/// Downloads the talkgroup lists the networks themselves publish. Read-only - nothing here touches
+/// Downloads every network's talkgroup list. The HamNetProgrammer server is the master copy, so a
+/// network can be added or its source changed there without a new app release. If the server can't
+/// be reached, the lists come straight from the networks instead. Read-only - nothing here touches
 /// a database (see NetworkDirectory for the stored copy).
 ///
 /// The same DmrId can legitimately appear once per network, each with its own name. These lists are
@@ -17,6 +19,7 @@ public sealed record NetworkTalkGroup(long DmrId, string Name, string Network);
 /// </summary>
 public static class TalkGroupNetworkImporter
 {
+    private const string ServerUrl = "https://api-production-8765.up.railway.app/v1/talkgroups";
     private const string BrandmeisterUrl = "https://api.brandmeister.network/v2/talkgroup";
     private const string TgifUrl = "https://api.tgif.network/dmr/talkgroups/csv";
     // Only served over plain HTTP, and refuses requests that have no browser-style User-Agent.
@@ -29,6 +32,17 @@ public static class TalkGroupNetworkImporter
         var client = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
         try
         {
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                var served = ParseServer(await client.GetStringAsync(ServerUrl, cts.Token));
+                if (served.Count > 0) return served;
+            }
+            catch
+            {
+                // Server down or still starting - fall through to the networks themselves.
+            }
+
             var errors = new List<Exception>();
             async Task<List<NetworkTalkGroup>> Try(string url, string network, Func<string, IEnumerable<(long, string)>> parse)
             {
@@ -67,6 +81,18 @@ public static class TalkGroupNetworkImporter
             .DistinctBy(e => e.DmrId)
             .Select(e => new NetworkTalkGroup(e.DmrId, e.Name.Trim(), network))
             .ToList();
+
+    // {"talkgroups":[{"dmr_id":91,"name":"World-wide","network":"Brandmeister"}, ...]}
+    private static List<NetworkTalkGroup> ParseServer(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        return doc.RootElement.GetProperty("talkgroups").EnumerateArray()
+            .Select(t => (Id: t.GetProperty("dmr_id").GetInt64(), Name: t.GetProperty("name").GetString() ?? "", Network: t.GetProperty("network").GetString() ?? ""))
+            .Where(t => t.Network.Length > 0)
+            .GroupBy(t => t.Network)
+            .SelectMany(g => Clean(g.Select(t => (t.Id, t.Name)), g.Key))
+            .ToList();
+    }
 
     // {"91":"World-wide", ...}
     private static IEnumerable<(long, string)> ParseBrandmeister(string body)

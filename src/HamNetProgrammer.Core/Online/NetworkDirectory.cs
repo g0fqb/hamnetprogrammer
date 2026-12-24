@@ -21,6 +21,18 @@ public static class NetworkDirectory
 
     public static readonly IReadOnlyList<string> Networks = [Brandmeister, FreeDmr, Tgif];
 
+    /// <summary>The networks a zone can be set to: the known ones, plus any the server has since
+    /// started supplying a list for.</summary>
+    public static List<string> GetNetworks(SqliteConnection db)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT DISTINCT Network FROM NetworkTalkGroups ORDER BY Network;";
+        using var reader = cmd.ExecuteReader();
+        var stored = new List<string>();
+        while (reader.Read()) stored.Add(reader.GetString(0));
+        return Networks.Union(stored).ToList();
+    }
+
     /// <summary>Numbers with a job of their own that the networks do not reliably list: 1-9 are
     /// local to the hotspot or repeater, 4000 unlinks, 9990 is the echo test.</summary>
     private static bool IsSpecialNumber(long dmrId) => dmrId is (>= 1 and <= 9) or 4000 or 9990;

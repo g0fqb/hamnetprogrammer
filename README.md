@@ -29,7 +29,7 @@ feature in the app until that changes. Not yet a general release - see [Roadmap]
   "Sync Lists with Zones" automation that derives them from zone membership rather than maintaining
   them by hand.
 - **Digital Contacts** - live search across the talkgroup lists Brandmeister, FreeDMR and TGIF
-  publish. The lists are stored for offline use but never bulk-written to the radio.
+  publish, served by the project's own server. The lists are stored for offline use but never bulk-written to the radio.
 - **Zone networks** - set which network a zone's hotspot is on, and only that network's talkgroups
   are offered for it; channels that won't work there are marked.
 - **Radio Settings** - GPS and APRS (Digital reporting via a DMR talkgroup), written to the radio.
