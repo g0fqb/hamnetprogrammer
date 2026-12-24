@@ -300,7 +300,7 @@ public static class AnyToneD878CodeplugWriter
         Thread.Sleep(1500);
     }
 
-    internal static byte[] ReadRange(AnyToneD878Transport radio, uint address, int length)
+    public static byte[] ReadRange(AnyToneD878Transport radio, uint address, int length)
     {
         var buffer = new byte[length];
         var offset = 0;
@@ -316,7 +316,10 @@ public static class AnyToneD878CodeplugWriter
     /// <summary>Reads the live block fresh (must be called on a just-opened session, before
     /// WriteSharedBlockRegionIsolated for this same region) and splices in the zone-defaults +
     /// GPS/APRS sub-regions from this write's plan.</summary>
-    public static EncodedRegion BuildZoneChannelDefaultsRegion(AnyToneD878Transport radio, IReadOnlyList<EncodedRegion> allRegions)
+    public static EncodedRegion BuildZoneChannelDefaultsRegion(AnyToneD878Transport radio, IReadOnlyList<EncodedRegion> allRegions) =>
+        BuildZoneChannelDefaultsRegion((address, length) => ReadRange(radio, address, length), allRegions);
+
+    public static EncodedRegion BuildZoneChannelDefaultsRegion(ReadRadioMemory read, IReadOnlyList<EncodedRegion> allRegions)
     {
         var zoneCount = 0;
         var zonesUsedForCount = allRegions.FirstOrDefault(r => r.Name == "ZonesUsed");
@@ -328,7 +331,7 @@ public static class AnyToneD878CodeplugWriter
 
         var address = AnyToneD878CodeplugEncoder.ZoneChannelDefaultsBlockAddress;
         var length = AnyToneD878CodeplugEncoder.ZoneChannelDefaultsBlockLength;
-        var buffer = ReadRange(radio, address, length);
+        var buffer = read(address, length);
 
         // VFO A default channel per zone: cleared to 0x00 (= channel index 0, "first channel").
         // Confirmed safe/correct as-is - matches what a working RT Systems codeplug also writes
@@ -372,17 +375,23 @@ public static class AnyToneD878CodeplugWriter
         return new EncodedRegion("ZoneChannelDefaults (read-modify-write)", address, buffer);
     }
 
-    public static EncodedRegion BuildRoamingBlockRegion(AnyToneD878Transport radio, IReadOnlyList<EncodedRegion> allRegions)
+    public static EncodedRegion BuildRoamingBlockRegion(AnyToneD878Transport radio, IReadOnlyList<EncodedRegion> allRegions) =>
+        BuildRoamingBlockRegion((address, length) => ReadRange(radio, address, length), allRegions);
+
+    public static EncodedRegion BuildRoamingBlockRegion(ReadRadioMemory read, IReadOnlyList<EncodedRegion> allRegions)
     {
         var roamingSubRegions = allRegions.Where(r => AnyToneD878CodeplugEncoder.RoamingBlockRegionNames.Contains(r.Name)).ToList();
-        return BuildSplicedBlockRegion(radio, "RoamingBlock (read-modify-write)",
+        return BuildSplicedBlockRegion(read, "RoamingBlock (read-modify-write)",
             AnyToneD878CodeplugEncoder.RoamingBlockAddress, AnyToneD878CodeplugEncoder.RoamingBlockLength, roamingSubRegions);
     }
 
-    public static EncodedRegion BuildGeneralUsedBitmapsBlockRegion(AnyToneD878Transport radio, IReadOnlyList<EncodedRegion> allRegions)
+    public static EncodedRegion BuildGeneralUsedBitmapsBlockRegion(AnyToneD878Transport radio, IReadOnlyList<EncodedRegion> allRegions) =>
+        BuildGeneralUsedBitmapsBlockRegion((address, length) => ReadRange(radio, address, length), allRegions);
+
+    public static EncodedRegion BuildGeneralUsedBitmapsBlockRegion(ReadRadioMemory read, IReadOnlyList<EncodedRegion> allRegions)
     {
         var usedBitmapSubRegions = allRegions.Where(r => AnyToneD878CodeplugEncoder.GeneralUsedBitmapsBlockRegionNames.Contains(r.Name)).ToList();
-        return BuildSplicedBlockRegion(radio, "GeneralUsedBitmapsBlock (read-modify-write)",
+        return BuildSplicedBlockRegion(read, "GeneralUsedBitmapsBlock (read-modify-write)",
             AnyToneD878CodeplugEncoder.GeneralUsedBitmapsBlockAddress, AnyToneD878CodeplugEncoder.GeneralUsedBitmapsBlockLength, usedBitmapSubRegions);
     }
 
@@ -390,9 +399,9 @@ public static class AnyToneD878CodeplugWriter
     /// sub-regions into it at their correct relative offsets, and returns the merged whole-block
     /// region ready to write back in one piece - the general remedy for "these regions share a
     /// 256KB flash erase block and can't be written standalone or separately."</summary>
-    private static EncodedRegion BuildSplicedBlockRegion(AnyToneD878Transport radio, string regionName, uint blockAddress, int blockLength, IReadOnlyList<EncodedRegion> subRegions)
+    private static EncodedRegion BuildSplicedBlockRegion(ReadRadioMemory read, string regionName, uint blockAddress, int blockLength, IReadOnlyList<EncodedRegion> subRegions)
     {
-        var buffer = ReadRange(radio, blockAddress, blockLength);
+        var buffer = read(blockAddress, blockLength);
 
         foreach (var region in subRegions)
         {

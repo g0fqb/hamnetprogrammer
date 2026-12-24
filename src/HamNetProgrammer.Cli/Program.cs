@@ -41,6 +41,9 @@ if (args.Length > 0 && args[0].Equals("validate-codecs", StringComparison.Ordina
 if (args.Length > 0 && args[0].Equals("encode", StringComparison.OrdinalIgnoreCase))
     return RunEncode(args.Skip(1).ToArray());
 
+if (args.Length > 0 && args[0].Equals("simulate-fast-write", StringComparison.OrdinalIgnoreCase))
+    return RunSimulateFastWrite(args.Skip(1).ToArray());
+
 if (args.Length > 0 && args[0].Equals("write-codeplug", StringComparison.OrdinalIgnoreCase))
     return RunWriteCodeplug(args.Skip(1).ToArray());
 
@@ -1816,6 +1819,83 @@ static int RunEncode(string[] encodeArgs)
     Console.WriteLine($"Binary: {binaryPath}");
     Console.WriteLine($"Manifest: {manifestPath}");
     return 0;
+}
+
+// Tries the one-pass write against a simulated radio loaded from a real backup, and compares the
+// result with what the normal block-at-a-time write would have left behind. Touches no hardware.
+static int RunSimulateFastWrite(string[] simArgs)
+{
+    if (simArgs.Length < 2)
+    {
+        Console.WriteLine("Usage: HamNetProgrammer.Cli simulate-fast-write <dbPath> <backup.bin> [--talkgroups]");
+        return 1;
+    }
+
+    var dump = DumpReader.Load(simArgs[1], Path.ChangeExtension(simArgs[1], null) + ".manifest.csv");
+    using var db = CodeplugDatabase.OpenOrCreate(simArgs[0]);
+    var regions = AnyToneD878CodeplugEncoder.Build(db, includeTalkGroups: simArgs.Contains("--talkgroups"));
+
+    var fast = SimulatedD878Flash.FromDump(dump);
+    var plan = AnyToneD878OnePassPlan.Build(regions, fast.Read);
+    Console.WriteLine($"Plan: {plan.Blocks.Count} blocks, {plan.TotalBytes:N0} bytes, one session.");
+    foreach (var b in plan.Blocks)
+        Console.WriteLine($"  0x{b.BlockAddress:x8}  {b.Chunks.Count * 16,7:N0} bytes  0x{b.Chunks[0].Address:x8}-0x{b.Chunks[^1].Address + 16:x8}");
+    plan.Send(fast.Write);
+    fast.EndSession();
+    var mismatches = plan.Verify(fast.Read);
+    Console.WriteLine($"Read-back after simulated write: {mismatches.Count} block(s) wrong.");
+
+    // The normal write, block by block, on an identical simulated radio.
+    var normal = SimulatedD878Flash.FromDump(dump);
+    void Session(IEnumerable<EncodedRegion> parts)
+    {
+        foreach (var r in parts)
+            for (var i = 0; i < r.Data.Length; i += 16) normal.Write(r.Address + (uint)i, r.Data[i..(i + 16)]);
+        normal.EndSession();
+    }
+    bool Isolated(EncodedRegion r) => r.Name.StartsWith("ChannelBank[") || r.Name.StartsWith("TalkGroupList[");
+    bool Shared(EncodedRegion r) => r.Name.StartsWith(AnyToneD878CodeplugEncoder.SharedBlockRegionPrefix)
+        || AnyToneD878CodeplugEncoder.RoamingBlockRegionNames.Contains(r.Name)
+        || AnyToneD878CodeplugEncoder.GeneralUsedBitmapsBlockRegionNames.Contains(r.Name);
+    Session(regions.Where(r => !Isolated(r) && !Shared(r)));
+    foreach (var r in regions.Where(Isolated)) Session([r]);
+    if (AnyToneD878CodeplugWriter.HasRoamingBlock(regions)) Session([AnyToneD878CodeplugWriter.BuildRoamingBlockRegion(normal.Read, regions)]);
+    Session([AnyToneD878CodeplugWriter.BuildGeneralUsedBitmapsBlockRegion(normal.Read, regions)]);
+    Session([AnyToneD878CodeplugWriter.BuildZoneChannelDefaultsRegion(normal.Read, regions)]);
+
+    var differences = 0;
+    foreach (var region in regions.Select(r => (r.Name, r.Address, r.Data.Length)))
+    {
+        var a = fast.Read(region.Address, region.Length);
+        var b = normal.Read(region.Address, region.Length);
+        var real = Enumerable.Range(0, a.Length).Count(i => a[i] != b[i] && !(a[i] == 0xFF && b[i] == 0x00));
+        var padding = Enumerable.Range(0, a.Length).Count(i => a[i] == 0xFF && b[i] == 0x00);
+        if (real > 0) { differences++; Console.WriteLine($"  DIFFERENT from normal write: {region.Name}, {real} bytes"); }
+        if (padding > 0) Console.WriteLine($"  {region.Name}: {padding:N0} bytes left erased instead of zero-filled");
+    }
+
+    var untouched = 0;
+    var planned = plan.Blocks.Select(b => b.BlockAddress).ToHashSet();
+    foreach (var name in dump.RegionNames.Where(n => !planned.Contains(dump.GetRegionAddress(n) / 0x40000 * 0x40000)))
+        if (!fast.Read(dump.GetRegionAddress(name), dump.GetRegion(name).Length).AsSpan().SequenceEqual(dump.GetRegion(name)))
+        { untouched++; Console.WriteLine($"  Changed but not planned: {name}"); }
+
+    // Prove the safety checks notice trouble rather than always passing.
+    var broken = SimulatedD878Flash.FromDump(dump);
+    foreach (var b in plan.Blocks.Reverse()) foreach (var c in b.Chunks) broken.Write(c.Address, c.Data);
+    var caught = plan.Verify(broken.Read);
+    Console.WriteLine($"Same data in the wrong order: check finds {caught.Count} damaged block(s){(caught.Count > 0 ? " (as it should)" : " - CHECK IS NOT WORKING")}.");
+    foreach (var r in plan.RepairRegions(caught))
+    {
+        for (var i = 0; i < r.Data.Length; i += 16) broken.Write(r.Address + (uint)i, r.Data[i..(i + 16)]);
+        broken.EndSession();
+    }
+    var afterRepair = plan.Verify(broken.Read).Count;
+    Console.WriteLine($"After repair: {afterRepair} block(s) wrong.");
+
+    var ok = mismatches.Count == 0 && differences == 0 && untouched == 0 && caught.Count > 0 && afterRepair == 0;
+    Console.WriteLine(ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
 }
 
 static int RunValidateCodecs(string[] validateArgs)

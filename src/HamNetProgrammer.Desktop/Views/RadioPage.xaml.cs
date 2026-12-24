@@ -559,6 +559,7 @@ public sealed partial class RadioPage : Page
         }
         Log($"Writing as radio profile '{radioProfileName}'.");
         var forceFullWrite = ForceFullWriteCheckBox.IsChecked == true; // read here - Task.Run below has no UI thread access
+        var fastWrite = FastWriteCheckBox.IsChecked == true;
 
         SetRebootNoticeVisible(true);
 
@@ -640,6 +641,9 @@ public sealed partial class RadioPage : Page
                     Log($"  Warning: {warning}");
                     auditLog.LogNote($"Warning: {warning}");
                 }
+
+                if (fastWrite)
+                    return FastWrite(regions);
 
                 // ChannelBank[N] regions (channel table + TX Color Code table combined, see
                 // AnyToneD878CodeplugEncoder.EncodeChannels' remarks) each get their own committed,
@@ -852,6 +856,14 @@ public sealed partial class RadioPage : Page
 
                 if (includeTalkGroups)
                 {
+                    RecordContactSync();
+                }
+
+                auditLog.End("success");
+                return (Success: true, Message: $"Write complete - {regions.Count} regions, {totalBytes:N0} bytes.", Committed: committed);
+
+                void RecordContactSync()
+                {
                     // Mirrors Sync Reference Data's own post-success update - the talkgroup list
                     // just written is now current, so this write's channel ContactIndex values are
                     // guaranteed to match it. Without this, the NEXT write would detect the same
@@ -865,8 +877,117 @@ public sealed partial class RadioPage : Page
                     auditLog.LogNote($"Updated contact sync fingerprint: {fingerprint.Count} contacts, max Id {fingerprint.MaxId}.");
                 }
 
-                auditLog.End("success");
-                return (Success: true, Message: $"Write complete - {regions.Count} regions, {totalBytes:N0} bytes.", Committed: committed);
+                // Everything in one session, then one more to check it - see AnyToneD878OnePassPlan.
+                (bool Success, string Message, bool Committed) FastWrite(IReadOnlyList<EncodedRegion> allRegions)
+                {
+                    AnyToneD878OnePassPlan plan;
+                    try
+                    {
+                        plan = AnyToneD878OnePassPlan.Build(allRegions, (address, length) => AnyToneD878CodeplugWriter.ReadRange(radio, address, length));
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        // Refused before anything was sent, so just let the radio go.
+                        Log($"Fast write not started, nothing was sent: {ex.Message}");
+                        radio.EndProgrammingSession();
+                        radio.Close();
+                        auditLog.End("failed", $"Fast write refused: {ex.Message}");
+                        return (false, $"Fast write not started, nothing was changed. {ex.Message}", false);
+                    }
+
+                    Log($"Fast write: {plan.Blocks.Count} blocks, {plan.TotalBytes:N0} bytes in one go.");
+                    auditLog.LogNote($"Fast write plan: {plan.Blocks.Count} blocks, {plan.TotalBytes} bytes.");
+                    SetOverallProgress(1, 2, "Writing everything");
+                    // Until the check passes, what's on the radio is unknown.
+                    regionCache.InvalidateProfile(radioProfileName);
+                    plan.Send((address, data) => radio.WriteMemory(address, data), (block, sent, total) =>
+                    {
+                        auditLog.LogRegion($"Block 0x{block.BlockAddress:x8}", block.Chunks[0].Address, block.Chunks.Count * 16, "sent");
+                        SetProgress(sent, total, $"Writing... ({sent:N0}/{total:N0} bytes)");
+                    });
+                    radio.EndProgrammingSession();
+                    radio.Close();
+                    committed = true;
+                    auditLog.LogNote(WriteSessionAuditLog.CommitConfirmedMessage);
+
+                    Log("Sent. Waiting for the radio to restart, then checking it...");
+                    SetBusy(true, "Waiting for the radio to restart...");
+                    SetOverallProgress(2, 2, "Checking everything");
+                    var mismatches = CheckRadio(takeBackup: true);
+
+                    if (mismatches.Count > 0)
+                    {
+                        foreach (var m in mismatches)
+                        {
+                            var text = $"Block 0x{m.BlockAddress:x8}: {m.BytesDiffering:N0} bytes differ, first at 0x{m.FirstAddress:x8}.";
+                            Log($"  {text}");
+                            auditLog.LogNote($"MISMATCH {text}");
+                        }
+                        Log("Some blocks didn't check out - rewriting just those, one at a time, the usual way...");
+                        foreach (var repair in plan.RepairRegions(mismatches))
+                        {
+                            SetBusy(true, $"Repairing {repair.Name}...");
+                            var fixedOk = AnyToneD878CodeplugWriter.WriteRegionChunkedAndVerify(port, repair, repair.Data.Length, msg =>
+                            {
+                                Log($"  {msg}");
+                                auditLog.LogNote(msg);
+                            });
+                            auditLog.LogNote($"Repair of {repair.Name}: {(fixedOk ? "ok" : "FAILED")}");
+                        }
+
+                        // Repairing one block could disturb another, so check the lot again.
+                        var remaining = CheckRadio(takeBackup: false);
+                        if (remaining.Count > 0)
+                        {
+                            auditLog.End("failed", $"Fast write: {remaining.Count} block(s) still wrong after repair.");
+                            return (false, $"{remaining.Count} part(s) of the radio's memory are still wrong after a repair attempt. Write again with \"Fast write\" off and \"Force a full write\" on, and use Send Diagnostic Report.", committed);
+                        }
+                    }
+
+                    foreach (var bank in allRegions.Where(x => x.Name.StartsWith("ChannelBank[")))
+                        regionCache.Record(radioProfileName, bank.Name, LastWrittenRegionCache.ComputeSha256(bank.Data));
+                    if (includeTalkGroups) RecordContactSync();
+                    SetConnectionStatus(true, DescribeDevice(deviceId, port));
+                    auditLog.End("success");
+                    return (true, mismatches.Count == 0
+                        ? $"Fast write complete and checked - {plan.TotalBytes:N0} bytes."
+                        : $"Write complete and checked, but {mismatches.Count} block(s) needed repairing first. Please use Send Diagnostic Report.", committed);
+
+                    IReadOnlyList<OnePassMismatch> CheckRadio(bool takeBackup)
+                    {
+                        if (!WaitForPortToReturn(port, TimeSpan.FromSeconds(60)))
+                            throw new InvalidOperationException("The radio didn't come back after restarting, so the write hasn't been checked.");
+                        Thread.Sleep(1500); // same settle time every other session in this app allows
+                        using var check = new AnyToneD878Transport(port);
+                        check.Open();
+                        check.StartProgrammingSession();
+                        check.ReadDeviceId();
+                        SetBusy(true, "Checking what was written...");
+                        var found = plan.Verify((address, length) => AnyToneD878CodeplugWriter.ReadRange(check, address, length));
+                        Log(found.Count == 0 ? "Everything written reads back correctly." : $"{found.Count} block(s) don't match what was sent.");
+                        auditLog.LogNote($"Fast write check: {found.Count} mismatched block(s).");
+
+                        if (takeBackup)
+                        {
+                            var before = Path.Combine(sessionFolder, "baseline_before");
+                            var after = Path.Combine(sessionFolder, "baseline_after");
+                            AnyToneD878MemoryDumper.Dump(check, after + ".bin", after + ".manifest.csv",
+                                (region, index, total, bytesDone, dumpBytes) =>
+                                    SetProgress(bytesDone, dumpBytes, $"Post-write backup... ({bytesDone:N0}/{dumpBytes:N0} bytes)"));
+                            var unexpected = plan.FindUnexpectedChanges(
+                                DumpReader.Load(before + ".bin", before + ".manifest.csv"),
+                                DumpReader.Load(after + ".bin", after + ".manifest.csv"));
+                            if (unexpected.Count > 0)
+                            {
+                                Log($"WARNING: areas this write should not have touched have changed: {string.Join(", ", unexpected)}");
+                                auditLog.LogNote($"UNEXPECTED CHANGES: {string.Join(", ", unexpected)}");
+                            }
+                        }
+
+                        check.EndProgrammingSession();
+                        return found;
+                    }
+                }
             }
             catch (Exception ex)
             {
