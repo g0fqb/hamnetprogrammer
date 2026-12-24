@@ -1344,6 +1344,11 @@ public sealed partial class RadioPage : Page
                     var restoreDeviceId = identifyRadio.ReadDeviceId();
                     SetConnectionStatus(true, DescribeDevice(restoreDeviceId, port));
                     identifyRadio.EndProgrammingSession();
+
+                    // Session folders are named <date>_<time>_<device id>.
+                    var safeRestoreId = string.Join("_", restoreDeviceId.Split(Path.GetInvalidFileNameChars()));
+                    if (!Path.GetFileName(sessionFolder).EndsWith($"_{safeRestoreId}", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException($"That backup came from a different model of radio, not this one ({restoreDeviceId}). Nothing was changed.");
                 }
 
                 var restored = AnyToneD878CodeplugRestorer.RestorePlainRegions(port, baseline, writtenRegions, AnyToneD878CodeplugRestorer.PlainRegionMaxBytesPerSession, (region, index, total) =>
@@ -2157,6 +2162,15 @@ public sealed partial class RadioPage : Page
         SetBusy(false);
 
         var settleTask = WatchRadioSettleAsync(port, "after being detected");
+
+        // Same rule as Write Codeplug: these tables aren't at the same addresses on every model.
+        if (profile.Tier != RadioRiskTier.Validated)
+        {
+            await settleTask;
+            Log($"Not written: this app hasn't been proven safe on the {profile.ModelLabel} yet.");
+            SetComplete(false, $"Sync Reference Data isn't available for the {profile.ModelLabel}, because it hasn't been tested on one. Nothing was changed.");
+            return;
+        }
 
         var confirm = new ContentDialog
         {

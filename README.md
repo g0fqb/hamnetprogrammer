@@ -1,142 +1,89 @@
 # HamNetProgrammer
 
-An open-source, SQLite-backed codeplug programmer for DMR radios, starting with the AnyTone AT-D878UV.
+**Set up your DMR radio without fighting the software.**
 
-## Why
+A free Windows app for managing the channels, zones and talkgroups in a DMR radio. It is built
+around the AnyTone AT-D878UVII, and keeps everything in one place on your own PC.
 
-Anytone CPS and RT Systems both have real problems: CPS's Zones/Scan Lists reference channels by
-identity, so any reimport of a restructured channel CSV silently breaks them and forces a manual
-rebuild; RT Systems' contact importer runs out of memory on the full ~309k-row radioid.net database;
-and both tools store your codeplug as an opaque binary blob. This project aims to replace both,
-using SQLite as an open, inspectable source of truth instead.
+![Zones](docs/zones.png)
 
-## Status
+## What it does
 
-A working WinUI3 desktop application, hardware-verified against a real AT-D878UV - though
-"hardware-verified" varies by operation, not just by radio model. Write Codeplug, Read Codeplug, and
-Restore Previous Codeplug have been reliable across many real-radio sessions. Restore Radio Memory
-(restoring an arbitrary full dump, as opposed to undoing one specific write) has a rockier history:
-real hardware corruption incidents on 2026-07-17, 2026-07-19, and 2026-07-23, all from the same root
-cause (a shared flash erase block written outside its proper read-modify-write splice) recurring in
-slightly different forms - and none of this restore-path logic has automated test coverage yet, so
-each incident was only ever caught by writing to someone's actual radio. Treat it as the least-proven
-feature in the app until that changes. Not yet a general release - see [Roadmap](#roadmap).
+- **Knows which network you're on.** Tell it a hotspot is on Brandmeister, FreeDMR or TGIF, and it
+  offers that network's talkgroups and marks channels that won't work there.
+- **Helps you pick channels that work.** When you add a channel to a zone, it shows the ones that suit
+  that hotspot or repeater. If you want a talkgroup from another zone, it makes a copy with the right
+  frequency and colour code.
+- **Writes an AT-D878UVII in about a minute and a half**, then reads everything back to check it.
+- **Backs up first, every time.** Each write starts with a full backup of the radio, so you can put it
+  back as it was.
+- **Up-to-date talkgroups.** Search the lists the networks publish, instead of typing numbers in.
+- **Keeps your lists in step.** Scan, group and roaming lists can follow your zones automatically.
+- **Checks your codeplug** for common mistakes, such as channels with no talkgroup.
 
-### Features
+![Adding a channel](docs/add-channel.png)
 
-- **Zones, Channels, Scan Lists, Group Lists, Roaming Zones** - full read/write, with each of
-  Scan/Group/Roaming independently enable-able (or fully skipped) from the **Lists** page, and a
-  "Sync Lists with Zones" automation that derives them from zone membership rather than maintaining
-  them by hand.
-- **Digital Contacts** - live search across the talkgroup lists Brandmeister, FreeDMR and TGIF
-  publish, served by the project's own server. The lists are stored for offline use but never bulk-written to the radio.
-- **Zone networks** - set which network a zone's hotspot is on, and only that network's talkgroups
-  are offered for it; channels that won't work there are marked.
-- **Radio Settings** - GPS and APRS (Digital reporting via a DMR talkgroup), written to the radio.
-  A few fields (GPS Mode, APRS Sending Text, GPS Template Text) are saved but deliberately not
-  written yet - no independently-confirmed byte offset exists for them on the D878UV in either
-  reference source checked, and this project would rather leave a field unwritten than guess at an
-  unverified flash offset.
-- **Write safety** - a risk-tiered disclaimer scaled to how well a given radio model's memory map is
-  actually verified (typed confirmation required for anything not hardware-validated), an automatic
-  pre/post-write memory backup on every write, and a one-click "Restore Previous Codeplug" that
-  undoes the last write using that backup.
-- **Diagnostic reporting** - if a write goes wrong, the automatic backup + a log of every region
-  written can be sent with one click for investigation.
-- **Contribute a memory-map sample** - read-only capture for radio models this project has no
-  hardware to validate against, uploaded to help extend support to them.
+## Which radios
 
-### Supported radios
-
-| Model | Status |
+| Radio | What works |
 |---|---|
-| AnyTone AT-D878UV | Read, Write Codeplug, and Restore Previous Codeplug are hardware-verified and reliable. Restore Radio Memory (full-dump restore) works but has a real corruption history and no automated tests yet - see [Status](#status). |
-| AnyTone AT-D868UV / AT-D578UV / AT-D890UV | Believed protocol-compatible (same vendor SDK family) but **not hardware-verified** - writes require typed confirmation of the risk. Read-only memory-map contribution is the safest way to help extend real support. |
-| TYT MD-380 / MD-390 / MD-UV380 / MD-UV390 / MD2017, Baofeng DM-1701 | DFU-mode transport layer proven against real MD-380 hardware (see `HamNetProgrammer.Cli`'s `tyt-identify`/`tyt-dump` commands) - **read-only, CLI-only, no codeplug decode/write yet.** The protocol itself is documented by qdmr (see its `tyt_codeplug.cc`), just not wired into the desktop app or GUI. |
-| ATS-Mini SI4732 receiver (H.J. Berndt firmware only) | Read and write the 64 memory slots over USB, with read-back verify - tested on an ATS-Mini V4 with HJB's 1 Oct 2026 build. **Not for the open-source esp32-si4732/ats-mini firmware**, which uses a different protocol. HJB's firmware changes often, so newer builds may need rechecking. |
-| Radtel RT-950 Pro (Ferrite firmware only) | Builds a channel file (`.ferrite`) for Ferrite Console to write, plus a CHIRP CSV per zone: local analogue 2 m/70 cm repeaters from ukrepeater.net (picked by distance from your locator), simplex, PMR446 (receive only) and UKAFG scanner lists as receive-only zones. Checked against Ferrite's own validation code. HamNetProgrammer doesn't talk to the radio itself; Ferrite Console does the writing. **Not for Radtel's stock firmware.** |
+| **AnyTone AT-D878UVII** (Mark II) | Read and write. Tested on a real radio. |
+| AnyTone AT-D878UV (the original), AT-D868UV, AT-D578UV, AT-D890UV | **Not tested**, so the app won't write to them. They store some things differently. You can send in a read-only sample to help add support. |
+| TYT MD-380 / MD-390 | Import a codeplug from the radio. No writing. |
+| Uniden Bearcat BC125AT / UBC125XLT scanner | Channel memories. |
+| ATS-Mini receiver, with H.J. Berndt's firmware only | Read and write its memories. |
+| Radtel RT-950 Pro, with Ferrite firmware only | Makes a file for Ferrite Console to load. |
 
-## Architecture
+## Before you write to a radio
 
-- `src/HamNetProgrammer.Core` - domain model, SQLite persistence, binary codecs, and radio
-  transports:
-  - `Radios/AnyTone/` - the AT-D878UV's serial (COM-port) protocol, encoder/decoder, and
-    read-modify-write handling for flash regions shared with other data.
-  - `Radios/TyT/` - the MD-380-family DFU/USB protocol (`TytDfuTransport`), transport-layer only.
-  - `Radios/AtsMini/` - the ATS-Mini's serial protocol under H.J. Berndt's firmware (memory export/import, one command per ~6 s).
-  - `Radios/Ferrite/` - RT-950 Pro under Ferrite firmware: `.ferrite` codeplug writer (format v2, 41-byte channel / 26-byte zone records), CHIRP CSV writer, UKAFG + ukrepeater.net readers.
-  - `Online/` - the networks' talkgroup lists, and which talkgroups work on which network.
-  - `Diagnostics/` - write-session audit logging, risk-tier catalog, diagnostic report packaging.
-- `src/HamNetProgrammer.Desktop` - the WinUI3 application.
-- `src/HamNetProgrammer.Cli` - console entry point, used for hardware validation and one-off
-  operations (`dump`, `write-codeplug`, `tyt-identify`, `tyt-dump`, etc.) without a full UI session.
+Writing has been proven on one AT-D878UVII. Yours may have different firmware, so:
 
-## Protocol & memory layout references
+- Keep a copy of your codeplug from the software you use now.
+- Press **Read Codeplug from Radio** first, so the app starts from what you already have.
+- Don't unplug the radio or switch it off during a write. It will restart by itself about twice.
+- Leave **Restore Radio Memory** alone unless you really need it. It is the least tested part. To undo a
+  write, use **Restore Previous Codeplug**.
 
-The AT-D878UV's USB protocol and binary codeplug layout are not officially documented by AnyTone.
-This project's understanding of them was built from two independently-documented open-source
-projects (both GPL-licensed) and confirmed directly against real hardware wherever possible - see
-the commit history for the byte-level validation work this involved:
+The app comes with no warranty. You use it at your own risk.
 
-- [hmatuschek/qdmr](https://github.com/hmatuschek/qdmr) - full-featured C++ codeplug editor covering
-  AnyTone, TYT/Retevis, Radioddity, and others (no Windows binary, Linux-only flatpak releases) -
-  also the source for the MD-380-family DFU/TyT protocol and memory layout.
-- [reald/anytone-flash-tools](https://github.com/reald/anytone-flash-tools) - Wireshark-derived
-  protocol (`at-d878uv_protocol.md`) and memory layout (`at-d878uv_memory.md`) notes, plus a Python
-  radio emulator for safe testing over a virtual COM port pair (e.g. com0com on Windows).
+## Install
 
-Because of that, and in keeping with both projects' own terms, HamNetProgrammer is licensed under
-the GNU General Public License v3.0 (see [LICENSE](LICENSE)) - the source stays public.
+1. Download `HamNetProgrammer-Setup` from the
+   [latest release](https://github.com/g0fqb/hamnetprogrammer/releases/latest).
+2. Run it. It doesn't need administrator rights.
+3. Windows may say it doesn't recognise the app, because it isn't signed. Choose **More info**, then
+   **Run anyway**.
 
-If you're extending support to another AnyTone model or just want the byte-level detail, see
-[docs/memory-map.md](docs/memory-map.md) - the region addresses, shared-erase-block hazards, and
-per-record layouts this project has confirmed so far.
+You need 64-bit Windows 10 or 11, and the radio's USB cable.
 
-## Build & run
+## What goes over the internet
 
-```
-dotnet build
-```
+Your codeplug stays on your PC. The app fetches talkgroup lists and checks for new versions from this
+project's server, and gets callsign lists from radioid.net. If you press **Send Diagnostic Report** or
+**Contribute Memory Sample**, the file goes to the author by email, and it includes a copy of what was
+in your radio.
 
-### Packaging an installer
+## Help and problems
 
-```
-powershell -File installer\build.ps1
-```
+Use **Send Diagnostic Report** in the app if a write goes wrong, or email admin@hamsoft.co.uk.
 
-Publishes a fresh self-contained build (the exact flags this WinUI3 app shape needs are baked into
-the script and `HamNetProgrammer.Desktop.csproj`'s comments - a plain `dotnet publish` produces a
-build that runs here but fails on a clean machine) and wraps it with
-[Inno Setup](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`) into a
-single installer under `dist\`. Per-user install, no admin/UAC prompt required.
+## Credits
 
-For hardware testing without the full UI:
+AnyTone doesn't publish how the AT-D878UVII stores its settings. This app builds on work by:
 
-```
-dotnet run --project src/HamNetProgrammer.Cli -- COM5              # read-only handshake + dump
-dotnet run --project src/HamNetProgrammer.Cli -- write-codeplug COM5
-dotnet run --project src/HamNetProgrammer.Cli -- tyt-identify      # MD-380-family, DFU mode
-dotnet run --project src/HamNetProgrammer.Cli -- atsmini-read COM3 mem.txt   # ATS-Mini memories
-dotnet run --project src/HamNetProgrammer.Cli -- atsmini-write COM3 mem.txt  # write + verify
-dotnet run --project src/HamNetProgrammer.Cli -- ferrite-export out --callsign G0ABC --locator IO93FD --repeaters download --zone "Mil Today=mil.csv"  # RT-950 Pro (Ferrite)
-```
+- [qdmr](https://github.com/hmatuschek/qdmr) by Hannes Matuschek
+- [anytone-flash-tools](https://github.com/reald/anytone-flash-tools) by reald
+- [dmrconfig](https://github.com/OpenRTX/dmrconfig), for the MD-380 layout
 
-## Contributing a memory-map sample
+Talkgroup lists come from Brandmeister, FreeDMR and TGIF, and callsigns from
+[radioid.net](https://radioid.net). None of them, nor AnyTone, is connected with this project.
 
-If you own an AnyTone or TYT-family radio not listed as hardware-verified above, the desktop app's
-Radio page has a **Contribute a memory-map sample** button - it only reads (the same operation
-Backup uses), never writes, and uploads the result to help extend real support to your model.
+Written with [Claude](https://claude.com/claude-code), directed and tested on real radios by G0FQB.
 
-## Roadmap
+## Licence
 
-1. ~~Serial handshake proof of concept (read-only)~~
-2. ~~Full memory read of a real radio -> dump to SQLite as a known-good baseline~~
-3. ~~SQLite schema + domain model~~
-4. ~~Binary encoder (SQLite model -> D878UV memory image)~~
-5. ~~Write path to real hardware~~
-6. ~~WinUI3 front end~~
-7. ~~Digital Contacts (shared talkgroup backend)~~
-8. Remaining CPS-parity settings categories (Digital/VOX, Key Func/Hot Key, boot logo)
-9. Real read/write support for a second radio family (MD-380-family codeplug decode, building on
-   the proven DFU transport)
-10. Packaged installer / first public release
+Free software under the [GNU General Public License v3](LICENSE). You can use, change and share it, as
+long as you share the source of any version you pass on.
+
+To build it or add a radio, see [docs/development.md](docs/development.md) and the
+[memory map](docs/memory-map.md).

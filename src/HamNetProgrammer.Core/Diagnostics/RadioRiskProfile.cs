@@ -34,12 +34,21 @@ public static class RadioRiskCatalog
     {
         var id = (deviceId ?? "").Trim().ToUpperInvariant();
 
-        if (id.Contains("878"))
-            return new RadioRiskProfile("AnyTone AT-D878UV", RadioRiskTier.Validated,
-                "This tool's memory map and flash erase-block layout for the D878UV are confirmed " +
+        // The Mark II reports itself as "ID878UV2". The original "ID878UV" keeps the table it looks
+        // talkgroups up in at 0x04340000, not 0x04800000, so a write meant for a Mark II would leave
+        // it transmitting on the wrong talkgroup while its screen showed the right one.
+        if (id.Contains("878UV2"))
+            return new RadioRiskProfile("AnyTone AT-D878UVII", RadioRiskTier.Validated,
+                "This tool's memory map and flash erase-block layout for the D878UVII are confirmed " +
                 "against real hardware. Writing to flash memory always carries some risk, but a full " +
                 "backup is taken automatically before every write, and Restore Previous Codeplug can " +
                 "undo it afterwards if anything looks wrong.");
+
+        if (id.Contains("878"))
+            return new RadioRiskProfile("AnyTone AT-D878UV (original)", RadioRiskTier.Moderate,
+                "Very close to the D878UVII, but it keeps its talkgroup lookup table at a different " +
+                "address, and nothing has been tested on a real one. Back up the radio's current codeplug " +
+                "before writing.");
 
         if (id.Contains("868"))
             return new RadioRiskProfile("AnyTone AT-D868UV / D868UVE", RadioRiskTier.Moderate,
