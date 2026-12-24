@@ -166,7 +166,7 @@ occupancy by frequency range needs to explicitly exclude channel numbers above 4
 
 The **contact ID routing table** - what the firmware actually consults for DMR call routing, as
 opposed to the display-only talkgroup list - lives at **`0x04800000`** on the D878UV II Plus
-(device identifier containing `878`). Several sources, including qdmr's base D868UV-family class,
+(device identifier `ID878UV2`; the original D878UV reports `ID878UV` and uses the other address). Several sources, including qdmr's base D868UV-family class,
 describe `0x04340000` instead - that address is real, but for a different, related model in the
 same family, not this one. Writing the routing table to the wrong address is a quiet failure mode:
 the channel display and talkgroup list both look completely correct, but the radio transmits on the
