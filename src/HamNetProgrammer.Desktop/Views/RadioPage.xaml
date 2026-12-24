@@ -172,9 +172,16 @@
                     Background="#e0924a" Foreground="#10161d" FontWeight="SemiBold" CornerRadius="14" />
 
             <Border x:Name="LogPanel" Visibility="Collapsed" Grid.Row="1" Background="#1a232c" CornerRadius="6" Margin="0,14,0,0">
+                <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <CheckBox x:Name="ShowDetailsCheckBox" Grid.Row="1" Margin="10,0,0,2" Content="Show technical details" FontSize="12" Click="OnShowDetailsClicked" />
                 <ScrollViewer x:Name="LogScrollViewer" Padding="10" SizeChanged="OnLogSizeChanged">
                     <TextBlock x:Name="LogText" SizeChanged="OnLogSizeChanged" FontFamily="Consolas" FontSize="13" Foreground="#dce6ea" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                 </ScrollViewer>
+                </Grid>
             </Border>
         </Grid>
 
