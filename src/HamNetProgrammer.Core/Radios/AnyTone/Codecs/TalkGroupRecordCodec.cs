@@ -4,18 +4,17 @@ public sealed record TalkGroupRecord(string Name, uint DmrId, bool IsGroupCall =
 
 /// <summary>
 /// One talkgroup/contact record (100 bytes). Byte layout confirmed empirically against the real
-/// device dump - the doc's own column notation was ambiguous/wrong here (it implied a 4-byte ID
-/// immediately after a 16-byte name; the real layout is CallType(1) + Name(35, ASCII, null-padded)
-/// + Id(3-byte BCD at offset 36) + CallAlert(1) + reserved(60)). Cross-checked against two
-/// independently identifiable real talkgroups (2348 "SOARC", 2350 "United K") which both decoded
-/// to their exact known numeric ID.
+/// device dump: CallType(1) + Name(34, ASCII, null-padded) + Id(4-byte BCD at offset 35)
+/// + CallAlert(1) + reserved(60). The ID was first read as 3 bytes at offset 36, because the two
+/// talkgroups used to check it (2348, 2350) are too short to show the difference. Dumps of the same
+/// radio as programmed by RT Systems hold 7-digit ones, e.g. "TG2049881 XRF08" = 02 04 98 81.
 /// </summary>
 public static class TalkGroupRecordCodec
 {
     public const int RecordLength = 100;
-    private const int NameLength = 35;
-    private const int IdOffset = 36;
-    private const int IdLength = 3;
+    private const int NameLength = 34;
+    private const int IdOffset = 35;
+    private const int IdLength = 4;
 
     public static byte[] Encode(TalkGroupRecord tg)
     {

@@ -41,9 +41,11 @@ public static class ZoneGroupListBuilder
             using (var cmd = db.CreateCommand())
             {
                 cmd.CommandText = """
-                    SELECT c.Id, c.ContactId
+                    SELECT c.Id, ct.Id
                     FROM ZoneChannels zc
                     JOIN Channels c ON c.Id = zc.ChannelId
+                    -- Talkgroups only: a private call (e.g. the echo test) isn't something to listen for.
+                    LEFT JOIN Contacts ct ON ct.Id = c.ContactId AND ct.CallType = 'Group'
                     WHERE zc.ZoneId = $zoneId
                     ORDER BY zc.Position;
                     """;

@@ -26,13 +26,14 @@ public static class AnyToneD878CodeplugEncoder
     // Color Code must always be read/written together as one region.
     public static int ChannelBankChannelsLength(int bank) => bank == 31 ? 2176 : ChannelsPerBank * 64;
 
-    // TalkGroupRecordCodec's DMR ID field is 3-byte BCD (confirmed against real device dumps) -
-    // a hard hardware ceiling on this radio, not a project limitation. TGIF in particular hosts
-    // "personal reflector" talkgroups well past this (7-8 digit numbers; DMR's reserved "All
-    // Call" ID 16777215 is another), all legitimately real talkgroups elsewhere, just ones this
-    // specific radio's TalkGroupList format cannot represent at all - no CPS could write them
-    // here either.
-    private const long MaxTalkGroupDmrId = 999_999;
+    // DMR IDs are 24-bit, and the very last one (16777215) is reserved for All Call. (This was
+    // 999,999 until 2026-12-24, from misreading the record's 4-byte ID field as 3 bytes.)
+    private const long MaxDmrId = 16_777_214;
+
+    // Stand-in numbers written for contacts that have none, so they don't all share one lookup key.
+    // The importer turns this range back into "no number".
+    internal const uint FirstPlaceholderDmrId = 999_901;
+    internal const uint LastPlaceholderDmrId = 999_999;
 
     // Whether a routine Write Codeplug also pushes the talkgroup list (Contacts/TalkGroupList) -
     // defaults to false. That list is now 5,718+ entries and changes rarely, while routine writes
@@ -119,19 +120,27 @@ public static class AnyToneD878CodeplugEncoder
         return EncodeTalkGroups(db, contactIndex).ToList();
     }
 
-    /// <summary>A cheap fingerprint of "what BuildContactIndex would currently produce" - (count,
-    /// max Id) among contacts eligible for the talkgroup list. Every eligible contact gets a
-    /// sequential index by Id order, so ANY add/remove (not just ones a channel happens to
-    /// reference) shifts every later contact's index - comparing this against what was true as of
+    /// <summary>A cheap fingerprint of the talkgroup list EncodeTalkGroups would currently write -
+    /// (count, hash of every contact's Id, number, call type and name). Every eligible contact gets
+    /// a sequential index by Id order, so ANY add/remove (not just ones a channel happens to
+    /// reference) shifts every later contact's index, and correcting a contact's number changes the
+    /// list without changing the count - comparing this against what was true as of
     /// the last Sync Reference Data run is how a stale write gets caught before it happens, rather
     /// than producing the old TG1-fallback-style bug silently.</summary>
-    public static (long Count, long MaxId) GetContactIndexFingerprint(SqliteConnection db)
+    public static (long Count, long Hash) GetContactIndexFingerprint(SqliteConnection db)
     {
         using var cmd = db.CreateCommand();
-        cmd.CommandText = $"SELECT COUNT(*), MAX(Id) FROM Contacts WHERE DmrId IS NULL OR DmrId <= {MaxTalkGroupDmrId};";
+        cmd.CommandText = $"SELECT Id, IFNULL(DmrId, -1), CallType, Name FROM Contacts WHERE DmrId IS NULL OR DmrId <= {MaxDmrId} ORDER BY Id;";
         using var reader = cmd.ExecuteReader();
-        if (!reader.Read() || reader.IsDBNull(1)) return (0, 0);
-        return (reader.GetInt64(0), reader.GetInt64(1));
+        long count = 0;
+        var hash = 14695981039346656037UL; // FNV-1a
+        while (reader.Read())
+        {
+            count++;
+            foreach (var ch in $"{reader.GetInt64(0)}|{reader.GetInt64(1)}|{reader.GetString(2)}|{reader.GetString(3)}\n")
+                hash = (hash ^ ch) * 1099511628211UL;
+        }
+        return count == 0 ? (0, 0) : (count, (long)(hash >> 1));
     }
 
     // "Disabled" means don't write this feature's data to the radio at all - not merely "don't
@@ -149,7 +158,7 @@ public static class AnyToneD878CodeplugEncoder
         return (reader.GetInt64(0) != 0, reader.GetInt64(1) != 0, reader.GetInt64(2) != 0);
     }
 
-    // Contacts whose DmrId won't fit the radio's 3-byte BCD talkgroup field are deliberately
+    // Contacts whose DmrId is too big to be a real one are deliberately
     // excluded here rather than included with a wrong/truncated number - any channel referencing
     // one of these gets flagged in EncodeChannels instead of silently pointing at contact index 0
     // (a real contact, not a "none" sentinel - ContactIndex has no such sentinel in this codec).
@@ -163,9 +172,9 @@ public static class AnyToneD878CodeplugEncoder
         while (reader.Read())
         {
             var id = reader.GetInt64(0);
-            if (!reader.IsDBNull(2) && reader.GetInt64(2) > MaxTalkGroupDmrId)
+            if (!reader.IsDBNull(2) && reader.GetInt64(2) > MaxDmrId)
             {
-                warnings?.Add($"Talkgroup '{reader.GetString(1)}' (DmrId {reader.GetInt64(2)}) exceeds this radio's 6-digit talkgroup limit and won't be written.");
+                warnings?.Add($"Talkgroup '{reader.GetString(1)}' (DmrId {reader.GetInt64(2)}) is not a valid talkgroup or DMR ID and won't be written.");
                 continue;
             }
             map[id] = i++;
@@ -522,7 +531,7 @@ public static class AnyToneD878CodeplugEncoder
                 SELECT c.Id
                 FROM GroupListContacts glc
                 JOIN Contacts c ON c.Id = glc.ContactId
-                WHERE glc.GroupListId = $id
+                WHERE glc.GroupListId = $id AND c.CallType = 'Group'
                 ORDER BY glc.Position;
                 """;
             membersCmd.Parameters.AddWithValue("$id", groupListId);
@@ -863,12 +872,12 @@ public static class AnyToneD878CodeplugEncoder
         using var cmd = db.CreateCommand();
         cmd.CommandText = "SELECT Id, Name, DmrId, CallType FROM Contacts ORDER BY Id;";
         using var reader = cmd.ExecuteReader();
-        var syntheticId = 999_901u; // placeholder range for contacts with no real DMR ID (e.g. PARROT, Echo Test)
+        var syntheticId = FirstPlaceholderDmrId; // placeholder range for contacts with no real DMR ID (e.g. PARROT, Echo Test)
         while (reader.Read())
         {
             var id = reader.GetInt64(0);
-            // Contacts excluded from contactIndex (DmrId too large for this radio's 3-byte BCD
-            // field - see BuildContactIndex) are skipped here too, rather than crashing on a
+            // Contacts excluded from contactIndex (DmrId too large to be valid
+            // - see BuildContactIndex) are skipped here too, rather than crashing on a
             // missing key - already warned about in BuildContactIndex.
             if (!contactIndex.TryGetValue(id, out var indexValue)) continue;
             var index = (int)indexValue;

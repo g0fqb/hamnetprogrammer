@@ -123,7 +123,8 @@ public static class AnyToneD878CodeplugImporter
     // inherent ambiguity already exists on the write side (AnyToneD878CodeplugEncoder.EncodeTalkGroups
     // has no separate "is synthetic" flag on the wire), not something this importer can resolve
     // differently. Astronomically unlikely in practice for real amateur/commercial DMR IDs.
-    private const uint SyntheticDmrIdThreshold = 999_901;
+    private static bool IsPlaceholderDmrId(uint dmrId) =>
+        dmrId is >= AnyToneD878CodeplugEncoder.FirstPlaceholderDmrId and <= AnyToneD878CodeplugEncoder.LastPlaceholderDmrId;
 
     private static Dictionary<int, long> ImportContacts(SqliteConnection db, SqliteTransaction tx, DumpReader dump, List<ImportCategoryResult> categories)
     {
@@ -145,7 +146,7 @@ public static class AnyToneD878CodeplugImporter
             var name = record.Name.Trim();
             if (name.Length == 0) { skipped++; continue; }
 
-            uint? dmrId = record.DmrId >= SyntheticDmrIdThreshold ? null : record.DmrId;
+            uint? dmrId = IsPlaceholderDmrId(record.DmrId) ? null : record.DmrId;
             var callType = record.IsGroupCall ? "Group" : "Private";
 
             long? existingId = null;

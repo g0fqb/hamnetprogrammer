@@ -872,9 +872,9 @@ public sealed partial class RadioPage : Page
                     using var fingerprintCmd = db.CreateCommand();
                     fingerprintCmd.CommandText = "UPDATE RadioSettings SET LastSyncedContactCount = $count, LastSyncedMaxContactId = $maxId WHERE Id = 1;";
                     fingerprintCmd.Parameters.AddWithValue("$count", fingerprint.Count);
-                    fingerprintCmd.Parameters.AddWithValue("$maxId", fingerprint.MaxId);
+                    fingerprintCmd.Parameters.AddWithValue("$maxId", fingerprint.Hash);
                     fingerprintCmd.ExecuteNonQuery();
-                    auditLog.LogNote($"Updated contact sync fingerprint: {fingerprint.Count} contacts, max Id {fingerprint.MaxId}.");
+                    auditLog.LogNote($"Updated contact sync fingerprint: {fingerprint.Count} contacts, hash {fingerprint.Hash}.");
                 }
 
                 // Everything in one session, then one more to check it - see AnyToneD878OnePassPlan.
@@ -2128,7 +2128,7 @@ public sealed partial class RadioPage : Page
         Log("Encoding talkgroup list...");
 
         List<EncodedRegion> regions;
-        (long Count, long MaxId) fingerprint;
+        (long Count, long Hash) fingerprint;
         try
         {
             regions = await Task.Run(async () =>
@@ -2262,7 +2262,7 @@ public sealed partial class RadioPage : Page
             using var cmd = db.CreateCommand();
             cmd.CommandText = "UPDATE RadioSettings SET LastSyncedContactCount = $count, LastSyncedMaxContactId = $maxId WHERE Id = 1;";
             cmd.Parameters.AddWithValue("$count", fingerprint.Count);
-            cmd.Parameters.AddWithValue("$maxId", fingerprint.MaxId);
+            cmd.Parameters.AddWithValue("$maxId", fingerprint.Hash);
             cmd.ExecuteNonQuery();
         }
 

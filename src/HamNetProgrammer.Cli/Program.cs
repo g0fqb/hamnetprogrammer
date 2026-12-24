@@ -958,7 +958,7 @@ static int RunSyncTalkGroups(string[] syncArgs)
     {
         updateCmd.CommandText = "UPDATE RadioSettings SET LastSyncedContactCount = $count, LastSyncedMaxContactId = $maxId WHERE Id = 1;";
         updateCmd.Parameters.AddWithValue("$count", fingerprint.Count);
-        updateCmd.Parameters.AddWithValue("$maxId", fingerprint.MaxId);
+        updateCmd.Parameters.AddWithValue("$maxId", fingerprint.Hash);
         updateCmd.ExecuteNonQuery();
     }
 

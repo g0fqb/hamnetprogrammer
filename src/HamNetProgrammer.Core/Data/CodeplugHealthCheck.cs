@@ -185,7 +185,7 @@ public static class CodeplugHealthCheck
     {
         var ids = new HashSet<long>();
         using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT ContactId FROM GroupListContacts WHERE GroupListId = $id;";
+        cmd.CommandText = "SELECT glc.ContactId FROM GroupListContacts glc JOIN Contacts ct ON ct.Id = glc.ContactId AND ct.CallType = 'Group' WHERE glc.GroupListId = $id;";
         cmd.Parameters.AddWithValue("$id", groupListId);
         using var reader = cmd.ExecuteReader();
         while (reader.Read()) ids.Add(reader.GetInt64(0));
@@ -199,7 +199,8 @@ public static class CodeplugHealthCheck
         cmd.CommandText = """
             SELECT DISTINCT c.ContactId FROM ZoneChannels zc
             JOIN Channels c ON c.Id = zc.ChannelId
-            WHERE zc.ZoneId = $id AND c.ContactId IS NOT NULL;
+            JOIN Contacts ct ON ct.Id = c.ContactId AND ct.CallType = 'Group'
+            WHERE zc.ZoneId = $id;
             """;
         cmd.Parameters.AddWithValue("$id", zoneId);
         using var reader = cmd.ExecuteReader();
