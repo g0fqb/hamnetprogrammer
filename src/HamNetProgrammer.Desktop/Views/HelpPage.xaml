@@ -133,7 +133,7 @@
                         Connects to the AT-D878UV over its USB programming cable.
                     </TextBlock>
                     <TextBlock Foreground="#aabbc4" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,0">
-                        <Run Text="Write Codeplug to Radio" FontWeight="SemiBold" Foreground="#dce6ea" /> writes the current codeplug across several programming sessions, with live progress. The radio restarts itself several times during this - expected, not an error. A full memory backup is taken automatically just before, and again just after, so nothing is at risk without a way back.
+                        <Run Text="Write Codeplug to Radio" FontWeight="SemiBold" Foreground="#dce6ea" /> sends the whole codeplug to the radio and reads it back to check it, in about a minute and a half. The radio restarts about twice during this, which is normal. If a write ever fails its check, a slower method that goes one section at a time is offered. A full memory backup is taken automatically just before, and again just after, so nothing is at risk without a way back.
                     </TextBlock>
                     <TextBlock Foreground="#aabbc4" FontSize="13" TextWrapping="Wrap">
                         <Run Text="Backup Radio Memory" FontWeight="SemiBold" Foreground="#dce6ea" /> reads every known memory region to a timestamped file - safe, read-only, independent of writing.

@@ -582,8 +582,10 @@ public sealed partial class RadioPage : Page
             return;
         }
         Log($"Writing as radio profile '{radioProfileName}'.");
-        var forceFullWrite = ForceFullWriteCheckBox.IsChecked == true; // read here - Task.Run below has no UI thread access
-        var fastWrite = FastWriteCheckBox.IsChecked == true;
+        // Everything goes in one session unless that has already failed, in which case section by
+        // section, sending every section. Read here - Task.Run below has no UI thread access.
+        var fastWrite = SlowWriteCheckBox.IsChecked != true;
+        var forceFullWrite = !fastWrite;
 
         SetRebootNoticeVisible(true);
 
@@ -921,14 +923,14 @@ public sealed partial class RadioPage : Page
                     catch (InvalidOperationException ex)
                     {
                         // Refused before anything was sent, so just let the radio go.
-                        Log($"Fast write not started, nothing was sent: {ex.Message}");
+                        Log($"Write not started, nothing was sent: {ex.Message}");
                         radio.EndProgrammingSession();
                         radio.Close();
                         auditLog.End("failed", $"Fast write refused: {ex.Message}");
-                        return (false, $"Fast write not started, nothing was changed. {ex.Message}", false);
+                        return (false, $"Write not started, nothing was changed. {ex.Message}", false);
                     }
 
-                    Log($"Fast write: {plan.Blocks.Count} blocks, {plan.TotalBytes:N0} bytes in one go.");
+                    Log($"Writing: {plan.Blocks.Count} blocks, {plan.TotalBytes:N0} bytes in one go.");
                     auditLog.LogNote($"Fast write plan: {plan.Blocks.Count} blocks, {plan.TotalBytes} bytes.");
                     SetOverallProgress(1, 2, "Writing everything");
                     // Until the check passes, what's on the radio is unknown.
@@ -973,7 +975,7 @@ public sealed partial class RadioPage : Page
                         if (remaining.Count > 0)
                         {
                             auditLog.End("failed", $"Fast write: {remaining.Count} block(s) still wrong after repair.");
-                            return (false, $"{remaining.Count} part(s) of the radio's memory are still wrong after a repair attempt. Write again with \"Fast write\" off and \"Force a full write\" on, and use Send Diagnostic Report.", committed);
+                            return (false, $"{remaining.Count} part(s) of the radio's memory are still wrong after a repair attempt. Press Write Codeplug to Radio again - it will use the slower method, one section at a time. Please also use Send Diagnostic Report.", committed);
                         }
                     }
 
@@ -983,7 +985,7 @@ public sealed partial class RadioPage : Page
                     SetConnectionStatus(true, DescribeDevice(deviceId, port));
                     auditLog.End("success");
                     return (true, mismatches.Count == 0
-                        ? $"Fast write complete and checked - {plan.TotalBytes:N0} bytes."
+                        ? $"Write complete and checked - {plan.TotalBytes:N0} bytes."
                         : $"Write complete and checked, but {mismatches.Count} block(s) needed repairing first. Please use Send Diagnostic Report.", committed);
 
                     IReadOnlyList<OnePassMismatch> CheckRadio(bool takeBackup)
@@ -1033,6 +1035,11 @@ public sealed partial class RadioPage : Page
             }
         });
 
+        if (fastWrite)
+        {
+            SlowWriteCheckBox.IsChecked = !result.Success;
+            SlowWriteCheckBox.Visibility = result.Success ? Visibility.Collapsed : Visibility.Visible;
+        }
         SetRebootNoticeVisible(false);
         SetComplete(result.Success, result.Message);
         SetBusy(false);
