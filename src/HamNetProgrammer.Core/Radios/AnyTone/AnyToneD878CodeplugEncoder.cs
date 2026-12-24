@@ -53,19 +53,61 @@ public static class AnyToneD878CodeplugEncoder
 
         var contactIndex = BuildContactIndex(db, warnings);
         var radioIdIndex = BuildRadioIdIndex(db);
-        var scanListIndex = BuildScanListIndex(db);
+        var excludedChannelIds = FindChannelsForOtherRadios(db, radioProfileName);
+        var skippedScanListIds = FindListsWithOnlyExcludedChannels(db, "ScanListChannels", "ScanListId", excludedChannelIds);
+        var scanListIndex = BuildScanListIndex(db, skippedScanListIds);
         var groupListIndex = BuildGroupListIndex(db);
 
-        regions.AddRange(EncodeChannels(db, contactIndex, radioIdIndex, scanListIndex, groupListIndex, scanListsEnabled, groupListsEnabled, warnings));
+        regions.AddRange(EncodeChannels(db, excludedChannelIds, contactIndex, radioIdIndex, scanListIndex, groupListIndex, scanListsEnabled, groupListsEnabled, warnings));
         regions.AddRange(EncodeZones(db, radioProfileName));
-        if (scanListsEnabled) regions.AddRange(EncodeScanLists(db));
+        if (scanListsEnabled) regions.AddRange(EncodeScanLists(db, excludedChannelIds, scanListIndex));
         if (groupListsEnabled) regions.AddRange(EncodeGroupLists(db, contactIndex));
-        if (roamingEnabled) regions.AddRange(EncodeRoaming(db));
+        if (roamingEnabled) regions.AddRange(EncodeRoaming(db, excludedChannelIds));
         if (includeTalkGroups) regions.AddRange(EncodeTalkGroups(db, contactIndex));
         regions.AddRange(EncodeRadioIds(db, radioIdIndex));
         regions.AddRange(EncodeRadioSettings(db));
 
         return regions;
+    }
+
+    /// <summary>Channels that belong to at least one zone, where every one of those zones is tagged
+    /// for some other radio (see ZoneRadioTargets) - e.g. the channels a MD-380 import brought in.
+    /// Zone tags used to hide only the zone itself, so these channels were still written into this
+    /// radio's channel memory where nothing could reach them. A channel in no zone at all is NOT
+    /// excluded: there is no tag to say who it is for, so it keeps being written as before. Zones
+    /// that are merely inactive still count as belonging to their radio.</summary>
+    private static HashSet<long> FindChannelsForOtherRadios(SqliteConnection db, string radioProfileName)
+    {
+        var wanted = new HashSet<long>();
+        var zoned = new HashSet<long>();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT zc.ChannelId, z.TargetRadios FROM ZoneChannels zc JOIN Zones z ON z.Id = zc.ZoneId;";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            var channelId = reader.GetInt64(0);
+            zoned.Add(channelId);
+            if (ZoneRadioTargets.IncludesRadio(reader.IsDBNull(1) ? null : reader.GetString(1), radioProfileName))
+                wanted.Add(channelId);
+        }
+        zoned.ExceptWith(wanted);
+        return zoned;
+    }
+
+    /// <summary>Lists that have members, all of them excluded from this radio. Skipping these keeps
+    /// empty lists off the radio; lists that were already empty are left as they were.
+    /// Table and column names are compile-time constants from this class, never user input.</summary>
+    private static HashSet<long> FindListsWithOnlyExcludedChannels(SqliteConnection db, string membersTable, string listIdColumn, HashSet<long> excludedChannelIds)
+    {
+        var skipped = new HashSet<long>();
+        var kept = new HashSet<long>();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = $"SELECT {listIdColumn}, ChannelId FROM {membersTable};";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+            (excludedChannelIds.Contains(reader.GetInt64(1)) ? skipped : kept).Add(reader.GetInt64(0));
+        skipped.ExceptWith(kept);
+        return skipped;
     }
 
     /// <summary>The talkgroup-list half of a write, on its own - what "Sync Reference Data" uses.
@@ -144,7 +186,7 @@ public static class AnyToneD878CodeplugEncoder
     }
 
     // Must match EncodeScanLists' own ordering/indexing exactly, since channels reference this index.
-    private static Dictionary<long, byte> BuildScanListIndex(SqliteConnection db)
+    private static Dictionary<long, byte> BuildScanListIndex(SqliteConnection db, HashSet<long> skippedScanListIds)
     {
         var map = new Dictionary<long, byte>();
         using var cmd = db.CreateCommand();
@@ -152,7 +194,8 @@ public static class AnyToneD878CodeplugEncoder
         using var reader = cmd.ExecuteReader();
         byte i = 0;
         while (reader.Read())
-            map[reader.GetInt64(0)] = i++;
+            if (!skippedScanListIds.Contains(reader.GetInt64(0)))
+                map[reader.GetInt64(0)] = i++;
         return map;
     }
 
@@ -195,7 +238,7 @@ public static class AnyToneD878CodeplugEncoder
     public const int TxColorCodeTableOffset = 0x2000;
     private const int TxColorCodeByteOffsetInSlot = 3;
 
-    private static IEnumerable<EncodedRegion> EncodeChannels(SqliteConnection db, Dictionary<long, uint> contactIndex, Dictionary<long, byte> radioIdIndex, Dictionary<long, byte> scanListIndex, Dictionary<long, byte> groupListIndex, bool scanListsEnabled, bool groupListsEnabled, List<string>? warnings)
+    private static IEnumerable<EncodedRegion> EncodeChannels(SqliteConnection db, HashSet<long> excludedChannelIds, Dictionary<long, uint> contactIndex, Dictionary<long, byte> radioIdIndex, Dictionary<long, byte> scanListIndex, Dictionary<long, byte> groupListIndex, bool scanListsEnabled, bool groupListsEnabled, List<string>? warnings)
     {
         var banks = new Dictionary<int, byte[]>();
         var txColorCodeBanks = new Dictionary<int, byte[]>();
@@ -205,7 +248,7 @@ public static class AnyToneD878CodeplugEncoder
         cmd.CommandText = """
             SELECT ChannelNumber, Name, Mode, RxFrequencyHz, TxFrequencyHz, Bandwidth, Power,
                    ColorCode, TimeSlot, ContactId, RadioIdId, ScanListId, GroupListId,
-                   ExtraAttributesJson
+                   ExtraAttributesJson, Id
             FROM Channels;
             """;
         using var reader = cmd.ExecuteReader();
@@ -219,6 +262,15 @@ public static class AnyToneD878CodeplugEncoder
 
             if (bank is < 0 or > 31)
                 throw new InvalidOperationException($"Channel {channelNumber} (flat index {flatIndex}) is out of the AT-D878UV's channel range.");
+
+            // Always create the bank, even if every channel in it is excluded: an all-blank bank is
+            // written once (the unchanged-bank cache skips it after that) so channels left behind by
+            // an earlier write are cleared instead of lingering in the radio.
+            if (!banks.TryGetValue(bank, out var buffer))
+                banks[bank] = buffer = new byte[BankLength(bank)];
+
+            if (excludedChannelIds.Contains(reader.GetInt64(14)))
+                continue;
 
             uint contactIdx = NoContactIndex;
             if (!reader.IsDBNull(9))
@@ -240,13 +292,10 @@ public static class AnyToneD878CodeplugEncoder
                 TimeSlot: reader.IsDBNull(8) ? (byte)1 : (byte)reader.GetInt32(8),
                 ContactIndex: contactIdx,
                 RadioIdIndex: reader.IsDBNull(10) ? (byte)0 : radioIdIndex.GetValueOrDefault(reader.GetInt64(10)),
-                ScanListIndex: !scanListsEnabled || reader.IsDBNull(11) ? null : scanListIndex.GetValueOrDefault(reader.GetInt64(11)),
+                ScanListIndex: scanListsEnabled && !reader.IsDBNull(11) && scanListIndex.TryGetValue(reader.GetInt64(11), out var scanList) ? scanList : null,
                 GroupListIndex: !groupListsEnabled || reader.IsDBNull(12) ? null : groupListIndex.GetValueOrDefault(reader.GetInt64(12)),
                 Name: channelName,
                 ThroughMode: IsDmoSimplex(reader.IsDBNull(13) ? null : reader.GetString(13)));
-
-            if (!banks.TryGetValue(bank, out var buffer))
-                banks[bank] = buffer = new byte[BankLength(bank)];
 
             ChannelRecordCodec.Encode(record).CopyTo(buffer, slot * 64);
 
@@ -384,7 +433,7 @@ public static class AnyToneD878CodeplugEncoder
         yield return new EncodedRegion("ZonesUsed", 0x024c1300, usedBuffer);
     }
 
-    private static IEnumerable<EncodedRegion> EncodeScanLists(SqliteConnection db)
+    private static IEnumerable<EncodedRegion> EncodeScanLists(SqliteConnection db, HashSet<long> excludedChannelIds, Dictionary<long, byte> scanListIndex)
     {
         var usedBuffer = new byte[32];
         var scanListRegions = new List<EncodedRegion>();
@@ -393,7 +442,8 @@ public static class AnyToneD878CodeplugEncoder
         cmd.CommandText = """
             SELECT sl.Id, sl.Name,
                    p1.ChannelNumber, p2.ChannelNumber,
-                   sl.LookBackTimeA, sl.LookBackTimeB, sl.DropoutDelayTime, sl.DwellTime, sl.RevertMode
+                   sl.LookBackTimeA, sl.LookBackTimeB, sl.DropoutDelayTime, sl.DwellTime, sl.RevertMode,
+                   p1.Id, p2.Id
             FROM ScanLists sl
             LEFT JOIN Channels p1 ON p1.Id = sl.PriorityChannel1Id
             LEFT JOIN Channels p2 ON p2.Id = sl.PriorityChannel2Id
@@ -405,9 +455,10 @@ public static class AnyToneD878CodeplugEncoder
         while (reader.Read())
         {
             var scanListId = reader.GetInt64(0);
+            if (!scanListIndex.ContainsKey(scanListId)) continue; // only holds another radio's channels
             var name = reader.GetString(1);
-            uint? priority1 = reader.IsDBNull(2) ? null : (uint)(reader.GetInt32(2) - 1);
-            uint? priority2 = reader.IsDBNull(3) ? null : (uint)(reader.GetInt32(3) - 1);
+            uint? priority1 = reader.IsDBNull(2) || excludedChannelIds.Contains(reader.GetInt64(9)) ? null : (uint)(reader.GetInt32(2) - 1);
+            uint? priority2 = reader.IsDBNull(3) || excludedChannelIds.Contains(reader.GetInt64(10)) ? null : (uint)(reader.GetInt32(3) - 1);
             var lookBackA = reader.IsDBNull(4) ? 0.5 : reader.GetDouble(4);
             var lookBackB = reader.IsDBNull(5) ? 0.5 : reader.GetDouble(5);
             var dropout = reader.IsDBNull(6) ? 0.1 : reader.GetDouble(6);
@@ -418,7 +469,7 @@ public static class AnyToneD878CodeplugEncoder
 
             using var membersCmd = db.CreateCommand();
             membersCmd.CommandText = """
-                SELECT c.ChannelNumber
+                SELECT c.ChannelNumber, c.Id
                 FROM ScanListChannels slc
                 JOIN Channels c ON c.Id = slc.ChannelId
                 WHERE slc.ScanListId = $id
@@ -428,7 +479,8 @@ public static class AnyToneD878CodeplugEncoder
             using var membersReader = membersCmd.ExecuteReader();
             var members = new List<uint>();
             while (membersReader.Read())
-                members.Add((uint)(membersReader.GetInt32(0) - 1));
+                if (!excludedChannelIds.Contains(membersReader.GetInt64(1)))
+                    members.Add((uint)(membersReader.GetInt32(0) - 1));
 
             var address = ScanListAddress(index);
             var data = ScanListRecordCodec.Encode(new ScanListRecord(
@@ -541,9 +593,10 @@ public static class AnyToneD878CodeplugEncoder
     public const int GeneralUsedBitmapsBlockLength = 0x8100;
     public static readonly string[] GeneralUsedBitmapsBlockRegionNames = ["ZonesUsed", "ScanListsUsed", "RadioIdListUsed"];
 
-    private static IEnumerable<EncodedRegion> EncodeRoaming(SqliteConnection db)
+    private static IEnumerable<EncodedRegion> EncodeRoaming(SqliteConnection db, HashSet<long> excludedChannelIds)
     {
-        var channelIndex = BuildRoamingChannelIndex(db);
+        var channelIndex = BuildRoamingChannelIndex(db, excludedChannelIds);
+        var skippedRoamingZoneIds = FindListsWithOnlyExcludedChannels(db, "RoamingZoneChannels", "RoamingZoneId", excludedChannelIds);
 
         var channelsBuffer = new byte[250 * 32];
         var channelsUsedBuffer = new byte[32];
@@ -559,7 +612,7 @@ public static class AnyToneD878CodeplugEncoder
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
-                var index = channelIndex[reader.GetInt64(0)];
+                if (!channelIndex.TryGetValue(reader.GetInt64(0), out var index)) continue;
                 var name = reader.GetString(1);
                 var rxHz = reader.GetInt64(2);
                 var txHz = reader.GetInt64(3);
@@ -585,6 +638,7 @@ public static class AnyToneD878CodeplugEncoder
                 if (zoneIndex >= 64) break; // hardware maximum
 
                 var roamingZoneId = reader.GetInt64(0);
+                if (skippedRoamingZoneIds.Contains(roamingZoneId)) continue;
                 var name = reader.GetString(1);
 
                 using var membersCmd = db.CreateCommand();
@@ -598,7 +652,8 @@ public static class AnyToneD878CodeplugEncoder
                 using var membersReader = membersCmd.ExecuteReader();
                 var members = new List<byte>();
                 while (membersReader.Read())
-                    members.Add(channelIndex[membersReader.GetInt64(0)]);
+                    if (channelIndex.TryGetValue(membersReader.GetInt64(0), out var memberIndex))
+                        members.Add(memberIndex);
 
                 RoamingZoneRecordCodec.Encode(new RoamingZoneRecord(name, members)).CopyTo(zonesBuffer, zoneIndex * 128);
                 SetBit(zonesUsedBuffer, zoneIndex);
@@ -614,7 +669,7 @@ public static class AnyToneD878CodeplugEncoder
 
     // Distinct channels referenced by any roaming zone, in a stable order - must match
     // EncodeRoaming's own indexing exactly, since roaming zone records reference this index.
-    private static Dictionary<long, byte> BuildRoamingChannelIndex(SqliteConnection db)
+    private static Dictionary<long, byte> BuildRoamingChannelIndex(SqliteConnection db, HashSet<long> excludedChannelIds)
     {
         var map = new Dictionary<long, byte>();
         using var cmd = db.CreateCommand();
@@ -622,7 +677,8 @@ public static class AnyToneD878CodeplugEncoder
         using var reader = cmd.ExecuteReader();
         byte i = 0;
         while (reader.Read())
-            map[reader.GetInt64(0)] = i++;
+            if (!excludedChannelIds.Contains(reader.GetInt64(0)))
+                map[reader.GetInt64(0)] = i++;
         return map;
     }
 
