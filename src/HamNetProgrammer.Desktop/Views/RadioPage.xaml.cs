@@ -53,20 +53,6 @@ public sealed partial class RadioPage : Page
         // Write/Backup/Contribute default to IsEnabled="True" in XAML - without this call they'd
         // show as ready on first launch, before anything has confirmed a radio is connected.
         UpdateButtonStates();
-        FastWriteCheckBox.IsChecked = File.Exists(AppPaths.FastWriteTickedPath);
-    }
-
-    private void OnFastWriteClicked(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            if (FastWriteCheckBox.IsChecked == true) File.WriteAllText(AppPaths.FastWriteTickedPath, "");
-            else File.Delete(AppPaths.FastWriteTickedPath);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Log($"Couldn't remember the Fast write setting: {ex.Message}");
-        }
     }
 
     private void OnRefreshClicked(object sender, RoutedEventArgs e) => RefreshPorts();
