@@ -91,9 +91,13 @@ public sealed partial class RadioPage : Page
         _uiQueue.TryEnqueue(() =>
         {
             LogText.Text += (LogText.Text.Length > 0 ? "\n" : "") + message;
-            LogScrollViewer.ChangeView(null, LogScrollViewer.ScrollableHeight, null);
         });
     }
+
+    // Runs when the text or the box changes size. Scrolling straight after adding text used the
+    // height from before it, which left the newest line just out of sight.
+    private void OnLogSizeChanged(object sender, SizeChangedEventArgs e) =>
+        LogScrollViewer.ChangeView(null, double.MaxValue, null, disableAnimation: true);
 
     /// <summary>Enables/disables every button that opens a session on the radio. Gated on
     /// _operationInProgress (an operation is actively running) and _radioSettling (the radio just
@@ -225,7 +229,12 @@ public sealed partial class RadioPage : Page
     /// Without this, someone unfamiliar with the tool watching the radio reboot itself 8+ times in
     /// a row could easily read that as something going wrong.</summary>
     private void SetRebootNoticeVisible(bool visible) =>
-        _uiQueue.TryEnqueue(() => RebootNoticeBanner.Visibility = visible ? Visibility.Visible : Visibility.Collapsed);
+        _uiQueue.TryEnqueue(() =>
+        {
+            RebootNoticeBanner.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            CardsScrollViewer.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
+            CardsRow.Height = new GridLength(visible ? 0 : 3, GridUnitType.Star);
+        });
 
     /// <summary>Reports a finished operation's outcome persistently (fills the progress bar,
     /// colors the status text) so a fast operation doesn't complete without any visible trace.</summary>
@@ -446,7 +455,7 @@ public sealed partial class RadioPage : Page
         // realistically prevent. See ContactsAreStaleAsync's remarks.
         var includeTalkGroups = ContactsAreStale();
         if (includeTalkGroups)
-            Log("Talkgroups have changed since the last sync - automatically including the full talkgroup list in this write to keep every channel's contact index correct (this write will be a bit larger/slower than usual).");
+            Log("Your talkgroups have changed, so this write will update the radio's talkgroup list too. That is normal and only takes a little longer - you don't need to run Sync Reference Data.");
 
         SetBusy(true, "Identifying radio...");
         Log($"Opening {port} to identify the radio...");
@@ -633,6 +642,14 @@ public sealed partial class RadioPage : Page
 
                 var encodeWarnings = new List<string>();
                 var regions = AnyToneD878CodeplugEncoder.Build(db, encodeWarnings, includeTalkGroups: includeTalkGroups, writeRadioProfileName: radioProfileName);
+                var emptiedBanks = AnyToneD878CodeplugEncoder.BuildEmptiedChannelBanks(
+                    DumpReader.Load(Path.Combine(sessionFolder, "baseline_before.bin"), Path.Combine(sessionFolder, "baseline_before.manifest.csv")), regions);
+                if (emptiedBanks.Count > 0)
+                {
+                    regions.AddRange(emptiedBanks);
+                    Log("Also clearing channels you've deleted that are still in the radio.");
+                    auditLog.LogNote($"Clearing emptied banks: {string.Join(", ", emptiedBanks.Select(r => r.Name))}.");
+                }
                 var totalBytes = regions.Sum(r => (long)r.Data.Length);
                 Log($"Encoded {regions.Count} regions, {totalBytes:N0} bytes to write.");
                 auditLog.LogNote($"Encoded {regions.Count} regions, {totalBytes} bytes.");
@@ -676,7 +693,8 @@ public sealed partial class RadioPage : Page
                 var channelBankHashes = channelBankRegions.ToDictionary(r => r.Name, r => LastWrittenRegionCache.ComputeSha256(r.Data));
                 var channelBanksToWrite = forceFullWrite
                     ? channelBankRegions
-                    : channelBankRegions.Where(r => !regionCache.Matches(radioProfileName, r.Name, channelBankHashes[r.Name])).ToList();
+                    : channelBankRegions.Where(r => emptiedBanks.Contains(r) // just seen in the radio, so never "unchanged"
+                        || !regionCache.Matches(radioProfileName, r.Name, channelBankHashes[r.Name])).ToList();
                 var channelBanksSkipped = channelBankRegions.Count - channelBanksToWrite.Count;
                 if (channelBanksSkipped > 0)
                 {

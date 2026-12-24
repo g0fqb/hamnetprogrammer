@@ -247,6 +247,30 @@ public static class AnyToneD878CodeplugEncoder
     public const int TxColorCodeTableOffset = 0x2000;
     private const int TxColorCodeByteOffsetInSlot = 3;
 
+    /// <summary>
+    /// Blank copies of the channel banks the radio still has channels in but <paramref name="regions"/>
+    /// doesn't write. <see cref="Build"/> only covers banks the codeplug has a channel in, so deleting
+    /// every channel in a bank would otherwise leave the old ones in the radio for good.
+    /// </summary>
+    public static List<EncodedRegion> BuildEmptiedChannelBanks(DumpReader radio, IReadOnlyCollection<EncodedRegion> regions)
+    {
+        var written = regions.Select(r => r.Name).ToHashSet();
+        var emptied = new List<EncodedRegion>();
+        // Bank 31 is left alone: it also holds the radio's own VFO A/B settings.
+        for (var bank = 0; bank < 31; bank++)
+        {
+            var name = $"ChannelBank[{bank}]";
+            if (written.Contains(name) || !radio.RegionSucceeded(name)) continue;
+            var firstChannel = (uint)(bank * ChannelsPerBank);
+            var inUse = Enumerable.Range(0, ChannelsPerBank).Any(slot =>
+                ChannelRecordCodec.Decode(radio.GetChannelRecord(firstChannel + (uint)slot)).RxFrequencyHz is >= 1_000_000 and <= 1_300_000_000);
+            if (inUse)
+                emptied.Add(new EncodedRegion(name, ChannelBankBaseAddress + (uint)bank * ChannelBankStride,
+                    new byte[TxColorCodeTableOffset + ChannelBankChannelsLength(bank)]));
+        }
+        return emptied;
+    }
+
     private static IEnumerable<EncodedRegion> EncodeChannels(SqliteConnection db, HashSet<long> excludedChannelIds, Dictionary<long, uint> contactIndex, Dictionary<long, byte> radioIdIndex, Dictionary<long, byte> scanListIndex, Dictionary<long, byte> groupListIndex, bool scanListsEnabled, bool groupListsEnabled, List<string>? warnings)
     {
         var banks = new Dictionary<int, byte[]>();

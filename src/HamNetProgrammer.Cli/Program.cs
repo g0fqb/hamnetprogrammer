@@ -1834,6 +1834,9 @@ static int RunSimulateFastWrite(string[] simArgs)
     var dump = DumpReader.Load(simArgs[1], Path.ChangeExtension(simArgs[1], null) + ".manifest.csv");
     using var db = CodeplugDatabase.OpenOrCreate(simArgs[0]);
     var regions = AnyToneD878CodeplugEncoder.Build(db, includeTalkGroups: simArgs.Contains("--talkgroups"));
+    var emptiedBanks = AnyToneD878CodeplugEncoder.BuildEmptiedChannelBanks(dump, regions);
+    regions.AddRange(emptiedBanks);
+    Console.WriteLine($"Emptied channel banks to clear: {(emptiedBanks.Count == 0 ? "none" : string.Join(", ", emptiedBanks.Select(r => r.Name)))}");
 
     var fast = SimulatedD878Flash.FromDump(dump);
     var plan = AnyToneD878OnePassPlan.Build(regions, fast.Read);

@@ -22,6 +22,10 @@ public class AppShell : Window
     private const double MinPageWidth = 940;
     private const double MinPageHeight = 600;
 
+    // The AnyTone page shares its height out and scrolls inside itself, so it can go much shorter
+    // without its progress panel ending up below the edge of the window.
+    private const double MinRadioPageHeight = 400;
+
     private readonly Frame _contentFrame;
     private readonly NavigationView _navView;
     private readonly Grid _rootGrid;
@@ -115,11 +119,13 @@ public class AppShell : Window
             VerticalScrollMode = ScrollMode.Auto,
             Content = _contentFrame,
         };
-        pageScroller.SizeChanged += (_, e) =>
+        void SizePage()
         {
-            _contentFrame.Width = Math.Max(e.NewSize.Width, MinPageWidth);
-            _contentFrame.Height = Math.Max(e.NewSize.Height, MinPageHeight);
-        };
+            _contentFrame.Width = Math.Max(pageScroller.ActualWidth, MinPageWidth);
+            _contentFrame.Height = Math.Max(pageScroller.ActualHeight, _contentFrame.Content is RadioPage ? MinRadioPageHeight : MinPageHeight);
+        }
+        pageScroller.SizeChanged += (_, _) => SizePage();
+        _contentFrame.Navigated += (_, _) => SizePage();
 
         var contentWrapper = new Grid();
         contentWrapper.Children.Add(pageScroller);

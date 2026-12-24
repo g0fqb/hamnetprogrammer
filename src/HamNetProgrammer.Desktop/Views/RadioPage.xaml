@@ -20,15 +20,16 @@
              pushed clean off the bottom of a window shorter than the page's natural content. -->
         <Grid Grid.Row="1">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" MaxHeight="620" />
-                <RowDefinition Height="*" />
+                <!-- Shared out in proportion so both always fit, whatever the window size. A fixed
+                     share for the cards used to push the messages off the bottom of a small screen. -->
+                <RowDefinition x:Name="CardsRow" Height="3*" />
+                <RowDefinition x:Name="LogRow" Height="2*" />
             </Grid.RowDefinitions>
 
             <!-- Two columns instead of one long stack - roughly halves the vertical space these
-                 six cards need, so more of a short/low-res window is left for the log below. Capped
-                 at 400px and independently scrollable past that, as a safety net for anything
-                 shorter still. -->
-            <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                 six cards need. Scrolls on its own, and is hidden during a write (its buttons can't
+                 be used then) so the messages below get the whole space. -->
+            <ScrollViewer x:Name="CardsScrollViewer" Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Grid ColumnSpacing="12" Padding="0,0,0,4">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -167,8 +168,8 @@
             </ScrollViewer>
 
             <Border Grid.Row="1" Background="#1a232c" CornerRadius="6" Margin="0,14,0,0">
-                <ScrollViewer x:Name="LogScrollViewer" Padding="10">
-                    <TextBlock x:Name="LogText" FontFamily="Consolas" FontSize="11" Foreground="#dce6ea" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                <ScrollViewer x:Name="LogScrollViewer" Padding="10" SizeChanged="OnLogSizeChanged">
+                    <TextBlock x:Name="LogText" SizeChanged="OnLogSizeChanged" FontFamily="Consolas" FontSize="13" Foreground="#dce6ea" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                 </ScrollViewer>
             </Border>
         </Grid>
