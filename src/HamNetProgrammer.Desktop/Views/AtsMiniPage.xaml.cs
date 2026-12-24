@@ -1,3 +1,4 @@
+using HamNetProgrammer.Desktop.Utils;
 using System.Globalization;
 using System.IO.Ports;
 using Microsoft.UI.Dispatching;
@@ -43,6 +44,8 @@ public sealed partial class AtsMiniPage : Page
     private Dictionary<int, AtsMiniMemory>? _radioSnapshot;
     private bool _operationInProgress;
 
+    private readonly PortListWatcher _portWatcher;
+
     public AtsMiniPage()
     {
         this.InitializeComponent();
@@ -50,6 +53,7 @@ public sealed partial class AtsMiniPage : Page
         _uiQueue = DispatcherQueue.GetForCurrentThread();
         ModeComboBox.ItemsSource = ModeChoices.Select(c => c.Label).ToList();
         ModeComboBox.SelectedIndex = 0;
+        _portWatcher = new PortListWatcher(this, PortComboBox, () => _operationInProgress, () => _radioSnapshot is not null);
         RefreshPorts();
         RefreshList();
     }
@@ -106,21 +110,7 @@ public sealed partial class AtsMiniPage : Page
 
     private void OnRefreshPortsClicked(object sender, RoutedEventArgs e) => RefreshPorts();
 
-    private void RefreshPorts()
-    {
-        var previouslySelected = PortComboBox.SelectedItem as string;
-        var ports = SerialPort.GetPortNames()
-            .OrderBy(p => int.TryParse(p.AsSpan(3), out var n) ? n : int.MaxValue)
-            .ToArray();
-        PortComboBox.ItemsSource = ports;
-        var esp32Port = FindEsp32S3Ports().FirstOrDefault(ports.Contains);
-        if (previouslySelected is not null && ports.Contains(previouslySelected))
-            PortComboBox.SelectedItem = previouslySelected;
-        else if (esp32Port is not null)
-            PortComboBox.SelectedItem = esp32Port;
-        else if (ports.Length > 0)
-            PortComboBox.SelectedIndex = 0;
-    }
+    private void RefreshPorts() => _portWatcher.Refresh(FindEsp32S3Ports().FirstOrDefault());
 
     /// <summary>
     /// COM port names Windows has assigned to the ESP32-S3's native USB-Serial/JTAG interface

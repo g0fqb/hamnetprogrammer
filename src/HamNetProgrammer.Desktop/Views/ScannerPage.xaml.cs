@@ -38,6 +38,8 @@ public sealed partial class ScannerPage : Page
     // because your local list moved on.
     private HashSet<int> _deviceSnapshotIndices = [];
 
+    private readonly PortListWatcher _portWatcher;
+
     public ScannerPage()
     {
         this.InitializeComponent();
@@ -47,6 +49,7 @@ public sealed partial class ScannerPage : Page
         this.NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
         _uiQueue = DispatcherQueue.GetForCurrentThread();
         _libraryDb = Bc125LibraryDatabase.OpenOrCreate(AppPaths.Bc125LibraryDbPath);
+        _portWatcher = new PortListWatcher(this, PortComboBox, () => _operationInProgress, () => _connected);
         RefreshPorts();
         UpdateButtonStates();
         RunLibrarySearch(); // shows the whole library by default - no need to search first to browse it
@@ -55,18 +58,7 @@ public sealed partial class ScannerPage : Page
 
     private void OnRefreshClicked(object sender, RoutedEventArgs e) => RefreshPorts();
 
-    private void RefreshPorts()
-    {
-        var previouslySelected = PortComboBox.SelectedItem as string;
-        var ports = SerialPort.GetPortNames()
-            .OrderBy(p => int.TryParse(p.AsSpan(3), out var n) ? n : int.MaxValue)
-            .ToArray();
-        PortComboBox.ItemsSource = ports;
-        if (previouslySelected is not null && ports.Contains(previouslySelected))
-            PortComboBox.SelectedItem = previouslySelected;
-        else if (ports.Length > 0)
-            PortComboBox.SelectedIndex = 0;
-    }
+    private void RefreshPorts() => _portWatcher.Refresh();
 
     private void OnPortSelectionChanged(object sender, SelectionChangedEventArgs e)
     {

@@ -39,6 +39,8 @@ public sealed partial class RadioPage : Page
     private string? _lastConnectedLabel;
     private string? _lastDiagnosticsSession;
 
+    private readonly PortListWatcher _portWatcher;
+
     public RadioPage()
     {
         this.InitializeComponent();
@@ -49,6 +51,7 @@ public sealed partial class RadioPage : Page
         // constructor (and RefreshPorts) only runs once per app session.
         this.NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
         _uiQueue = DispatcherQueue.GetForCurrentThread();
+        _portWatcher = new PortListWatcher(this, PortComboBox, () => _operationInProgress || _radioSettling, () => _connected);
         RefreshPorts();
         // Write/Backup/Contribute default to IsEnabled="True" in XAML - without this call they'd
         // show as ready on first launch, before anything has confirmed a radio is connected.
@@ -57,24 +60,7 @@ public sealed partial class RadioPage : Page
 
     private void OnRefreshClicked(object sender, RoutedEventArgs e) => RefreshPorts();
 
-    private void RefreshPorts()
-    {
-        // Belt-and-braces alongside NavigationCacheMode above: even an explicit manual refresh
-        // shouldn't discard a still-valid port selection.
-        var previouslySelected = PortComboBox.SelectedItem as string;
-        // SerialPort.GetPortNames() returns registry enumeration order, not numeric order (e.g.
-        // COM1, COM2, COM13, COM14, ..., COM7, COM19, COM12) - genuinely confusing on a machine
-        // with many ports, and the one wanted can end up scrolled off-screen. Sort by the numeric
-        // suffix instead of the raw string (which would put COM13 before COM2).
-        var ports = SerialPort.GetPortNames()
-            .OrderBy(p => int.TryParse(p.AsSpan(3), out var n) ? n : int.MaxValue)
-            .ToArray();
-        PortComboBox.ItemsSource = ports;
-        if (previouslySelected is not null && ports.Contains(previouslySelected))
-            PortComboBox.SelectedItem = previouslySelected;
-        else if (ports.Length > 0)
-            PortComboBox.SelectedIndex = 0;
-    }
+    private void RefreshPorts() => _portWatcher.Refresh();
 
     // A previously-confirmed connection doesn't carry over to a newly (or differently) selected
     // port - only Test Connection/Auto-Detect/a successful operation on THIS port can confirm one.
