@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using HamNetProgrammer.Core.Data;
+using HamNetProgrammer.Core.Online;
 using HamNetProgrammer.Desktop.Utils;
 using Microsoft.Data.Sqlite;
 
@@ -8,8 +10,8 @@ namespace HamNetProgrammer.Desktop.Views;
 
 public sealed partial class ZonesPage : Page
 {
-    public sealed record ChannelRow(long ChannelId, int Position, string Name, string FrequencyMHz, string TalkGroup, string ColorCodeSlot);
-    public sealed record ZoneRow(string Name, bool IsActive, string? TargetRadios, string TargetRadiosLabel);
+    public sealed record ChannelRow(long ChannelId, int Position, string Name, string FrequencyMHz, string TalkGroup, string ColorCodeSlot, Brush TalkGroupBrush);
+    public sealed record ZoneRow(string Name, bool IsActive, string? TargetRadios, string TargetRadiosLabel, string? Network);
 
     public ZonesPage()
     {
@@ -25,7 +27,7 @@ public sealed partial class ZonesPage : Page
         {
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
             using var cmd = db.CreateCommand();
-            cmd.CommandText = "SELECT Name, IsActive, TargetRadios FROM Zones ORDER BY Name;";
+            cmd.CommandText = "SELECT Name, IsActive, TargetRadios, Network FROM Zones ORDER BY Name;";
             using var reader = cmd.ExecuteReader();
 
             var rows = new List<ZoneRow>();
@@ -35,7 +37,9 @@ public sealed partial class ZonesPage : Page
                 var label = ZoneRadioTargets.Parse(targetRadios) is { Count: > 0 } tags
                     ? string.Join("+", tags)
                     : "all radios";
-                rows.Add(new ZoneRow(reader.GetString(0), reader.GetInt64(1) != 0, targetRadios, label));
+                var network = reader.IsDBNull(3) ? null : reader.GetString(3);
+                if (network is not null) label += $" - {network}";
+                rows.Add(new ZoneRow(reader.GetString(0), reader.GetInt64(1) != 0, targetRadios, label, network));
             }
 
             ZoneListView.ItemsSource = rows;
@@ -124,6 +128,12 @@ public sealed partial class ZonesPage : Page
         try
         {
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            var network = (ZoneListView.SelectedItem as ZoneRow)?.Network;
+            var problems = network is null ? []
+                : NetworkDirectory.FindProblems(db, network, GetZoneId(db, zoneName)).ToDictionary(p => p.ChannelId, p => p.Reason);
+            var normalBrush = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0xdc, 0xe6, 0xea));
+            var problemBrush = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0xe0, 0x92, 0x4a));
+
             using var cmd = db.CreateCommand();
             cmd.CommandText = """
                 SELECT zc.Position, c.Id, c.Name, c.RxFrequencyHz, ct.Name AS TalkGroup, c.ColorCode, c.TimeSlot
@@ -148,13 +158,17 @@ public sealed partial class ZonesPage : Page
                 var colorCode = reader.IsDBNull(5) ? "-" : reader.GetInt32(5).ToString();
                 var timeSlot = reader.IsDBNull(6) ? "-" : reader.GetInt32(6).ToString();
 
-                rows.Add(new ChannelRow(channelId, position, name, (rxHz / 1_000_000.0).ToString("F5"), talkGroup, $"{colorCode}/{timeSlot}"));
+                var hasProblem = problems.TryGetValue(channelId, out var reason);
+                if (hasProblem) talkGroup += $" ({reason})";
+                rows.Add(new ChannelRow(channelId, position, name, (rxHz / 1_000_000.0).ToString("F5"), talkGroup,
+                    $"{colorCode}/{timeSlot}", hasProblem ? problemBrush : normalBrush));
             }
 
             ChannelListView.ItemsSource = rows;
             ChannelHintText.Text = actionResult is not null
                 ? $"{actionResult} Zone now has {rows.Count} channel(s)."
                 : $"{rows.Count} channel(s) in this zone.";
+            if (problems.Count > 0) ChannelHintText.Text += $" {problems.Count} won't work on {network}.";
         }
         catch (Exception ex)
         {
@@ -241,6 +255,30 @@ public sealed partial class ZonesPage : Page
         catch (Exception ex)
         {
             SummaryText.Text = $"Could not update target radios: {ex.Message}";
+        }
+    }
+
+    private async void OnZoneNetworkClicked(object sender, RoutedEventArgs e)
+    {
+        if (ZoneListView.SelectedItem is not ZoneRow zone) return;
+
+        var network = await ZoneNetworkDialog.ShowAsync(this.XamlRoot, zone.Name, zone.Network);
+        if (network is null) return; // cancelled
+
+        try
+        {
+            using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "UPDATE Zones SET Network = $network WHERE Name = $name;";
+            cmd.Parameters.Add(new SqliteParameter("$network", network.Length > 0 ? network : (object)DBNull.Value));
+            cmd.Parameters.Add(new SqliteParameter("$name", zone.Name));
+            cmd.ExecuteNonQuery();
+
+            LoadZones(zone.Name);
+        }
+        catch (Exception ex)
+        {
+            SummaryText.Text = $"Could not set the zone's network: {ex.Message}";
         }
     }
 
@@ -340,6 +378,12 @@ public sealed partial class ZonesPage : Page
         var zoneId = GetZoneId(db, zoneName);
 
         var candidates = ChannelQueries.GetChannelsNotIn(db, "ZoneChannels", "ZoneId", zoneId);
+        if (NetworkDirectory.GetZoneNetwork(db, zoneId) is { } network)
+        {
+            // Don't offer a channel whose talkgroup this zone's hotspot can't reach.
+            var unusable = NetworkDirectory.FindProblems(db, network).Select(p => p.ChannelId).ToHashSet();
+            candidates = candidates.Where(c => !unusable.Contains(c.ChannelId)).ToList();
+        }
         var picked = await ChannelPickerDialog.ShowAsync(this.XamlRoot, candidates);
         if (picked is null) return;
 

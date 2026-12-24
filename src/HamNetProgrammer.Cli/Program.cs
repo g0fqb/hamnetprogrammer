@@ -1007,7 +1007,7 @@ static async Task<int> RunAuditTalkGroups(string[] auditArgs)
     using var db = CodeplugDatabase.OpenOrCreate(dbPath);
 
     Console.WriteLine("Fetching the full talkgroup directory (Brandmeister + TGIF + FreeDMR)...");
-    var networkData = await TalkGroupNetworkImporter.FetchAsync(networkFilter: null);
+    var networkData = await TalkGroupNetworkImporter.FetchAsync();
     Console.WriteLine($"  {networkData.Count:N0} entries fetched.");
 
     var networkFindings = TalkGroupAuditor.AuditAgainstNetwork(db, networkData);

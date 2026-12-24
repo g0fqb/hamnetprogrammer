@@ -39,6 +39,8 @@ public static class TalkGroupPicker
     // the same way the CSV importer does, e.g. "TG91 World-wide" -> DmrId 91.
     private static readonly Regex TalkGroupIdPattern = new(@"^TG(\d+)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+    private static readonly Regex TypedNumberPattern = new(@"^(?:TG)?\s*(\d+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
     private sealed record ContactRow(long Id, string Name, long? DmrId, string Network);
 
     /// <param name="preferredNetwork">Pre-selects this network in the filter instead of "All
@@ -46,7 +48,9 @@ public static class TalkGroupPicker
     /// hotspot, which is configured for exactly one DMR network at a time (confirmed by the user,
     /// who runs several MMDVMs, each on a different network), so a new channel being added to an
     /// established zone should default to searching that zone's own network, not everything.</param>
-    public static Picker Build(SqliteConnection db, long? initialContactId, string placeholder, Action<Option>? onChosen = null, string? preferredNetwork = null)
+    /// <param name="zoneNetwork">The network the zone has been set to. Only talkgroups on that
+    /// network are offered, unless the user ticks the box to see the rest.</param>
+    public static Picker Build(SqliteConnection db, long? initialContactId, string placeholder, Action<Option>? onChosen = null, string? preferredNetwork = null, string? zoneNetwork = null)
     {
         // Showing just the Name left the actual DMR ID and network both invisible - a real problem
         // for validation (e.g. telling "TG2348 SOARC" and "SOARC Sherwood Observatory" apart at a
@@ -69,6 +73,29 @@ public static class TalkGroupPicker
         var localDmrIdsByNetwork = rows.Where(r => r.DmrId is not null).Select(r => (r.DmrId!.Value, r.Network)).ToHashSet();
 
         Option ToOption(ContactRow r) => new(r.Id, FormatDisplay(r.Name, r.DmrId, r.Network));
+        // What the zone's network offers. A number already in Contacts is reused whichever network it
+        // came from: the radio only knows the number, and a second contact for it would shift the
+        // on-radio talkgroup list for nothing. The radio then shows the existing contact's name, so
+        // say so where that differs.
+        var networkOptions = new List<Option>();
+        if (zoneNetwork is not null)
+        {
+            var localById = rows.Where(r => r.DmrId is not null)
+                .OrderBy(r => r.Network == zoneNetwork ? 0 : 1)
+                .GroupBy(r => r.DmrId!.Value).ToDictionary(g => g.Key, g => g.First());
+            foreach (var t in NetworkDirectory.Load(db, zoneNetwork))
+            {
+                var display = FormatDisplay(t.Name, t.DmrId, t.Network);
+                if (!localById.TryGetValue(t.DmrId, out var local))
+                    networkOptions.Add(new Option(null, display, t.DmrId, t.Name, t.Network));
+                else
+                    networkOptions.Add(new Option(local.Id, string.Equals(local.Name, t.Name, StringComparison.OrdinalIgnoreCase)
+                        ? display : $"{display} - radio shows \"{local.Name}\""));
+            }
+        }
+        var showAllBox = new CheckBox { Content = "Show other networks too", IsChecked = false };
+        bool OnlyZoneNetwork() => networkOptions.Count > 0 && showAllBox.IsChecked != true;
+
         Option ToPendingOption(NetworkTalkGroup t) => new(null, FormatDisplay(t.Name, t.DmrId, t.Network),
             t.DmrId, t.Name, t.Network);
 
@@ -119,6 +146,14 @@ public static class TalkGroupPicker
             var query = box.Text.Trim();
             var myToken = ++searchToken;
 
+            if (OnlyZoneNetwork())
+            {
+                var matches = networkOptions
+                    .Where(o => string.IsNullOrEmpty(query) || o.Display.Contains(query, StringComparison.OrdinalIgnoreCase));
+                box.ItemsSource = (string.IsNullOrEmpty(query) ? matches.Prepend(options[0]) : matches).Take(40).ToList();
+                return;
+            }
+
             var localMatches = new List<Option>();
             if (string.IsNullOrEmpty(query)) localMatches.Add(options[0]); // "(none)"
             localMatches.AddRange(rows
@@ -158,6 +193,20 @@ public static class TalkGroupPicker
         };
 
         var container = new StackPanel { Spacing = 4 };
+        if (networkOptions.Count > 0)
+        {
+            var note = new TextBlock { Text = $"Showing {zoneNetwork} talkgroups, the network this zone is set to.", FontSize = 11 };
+            void ApplyFilterMode()
+            {
+                var only = OnlyZoneNetwork();
+                networkFilter.Visibility = only ? Visibility.Collapsed : Visibility.Visible;
+                note.Visibility = only ? Visibility.Visible : Visibility.Collapsed;
+            }
+            showAllBox.Click += (_, _) => { ApplyFilterMode(); RefreshSuggestions(); };
+            ApplyFilterMode();
+            container.Children.Add(note);
+            container.Children.Add(showAllBox);
+        }
         container.Children.Add(networkFilter);
         container.Children.Add(box);
 
@@ -175,6 +224,15 @@ public static class TalkGroupPicker
                     if (selected.IsPending) return InsertPending(liveDb, selected);
                 }
 
+                // Typed in full rather than picked from the list: a display name, or just the number.
+                if (OnlyZoneNetwork())
+                {
+                    var typedNumber = TypedNumberPattern.Match(typed);
+                    var match = networkOptions.FirstOrDefault(o => string.Equals(o.Display, typed, StringComparison.OrdinalIgnoreCase)
+                        || (typedNumber.Success && o.Display.Contains($"TG{typedNumber.Groups[1].Value})", StringComparison.OrdinalIgnoreCase)));
+                    if (match is not null) return match.Id ?? InsertPending(liveDb, match);
+                }
+
                 var exact = options.FirstOrDefault(o => string.Equals(o.Display, typed, StringComparison.OrdinalIgnoreCase));
                 if (exact is not null) return exact.Id;
 
@@ -183,7 +241,9 @@ public static class TalkGroupPicker
                 selectCmd.Parameters.Add(new SqliteParameter("$name", typed));
                 if (selectCmd.ExecuteScalar() is long existingId2) return existingId2;
 
-                var dmrIdMatch = TalkGroupIdPattern.Match(typed);
+                // A bare number is a talkgroup number too - without this it became a contact with a name
+                // but no number, which can't call anything.
+                var dmrIdMatch = TypedNumberPattern.Match(typed) is { Success: true } bare ? bare : TalkGroupIdPattern.Match(typed);
                 int? dmrId = dmrIdMatch.Success && int.TryParse(dmrIdMatch.Groups[1].Value, out var parsed) ? parsed : null;
 
                 using var insertCmd = liveDb.CreateCommand();

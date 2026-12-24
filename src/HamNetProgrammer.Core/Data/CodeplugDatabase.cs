@@ -182,6 +182,16 @@ public static class CodeplugDatabase
         -- tagged with. Seeded with one profile per family (named after the family itself, e.g.
         -- "AnyTone") so existing single-radio setups need no changes; add more profiles of the same
         -- Family from the Zones page once you actually have a second physical unit.
+        -- Each network's own published talkgroup list, kept so the app can tell which talkgroups
+        -- exist on which network without being online. Reference data only: never written to a
+        -- radio, and separate from Contacts on purpose (see NetworkDirectory).
+        CREATE TABLE IF NOT EXISTS NetworkTalkGroups (
+            Network TEXT NOT NULL,
+            DmrId INTEGER NOT NULL,
+            Name TEXT NOT NULL,
+            PRIMARY KEY (Network, DmrId)
+        );
+
         CREATE TABLE IF NOT EXISTS RadioProfiles (
             Id INTEGER PRIMARY KEY,
             Name TEXT NOT NULL UNIQUE,
@@ -207,6 +217,8 @@ public static class CodeplugDatabase
     [
         ("IsActive", "INTEGER NOT NULL DEFAULT 1"),
         ("TargetRadios", "TEXT NULL"),
+        // The DMR network this zone's hotspot or repeater is on. NULL = not set, nothing filtered.
+        ("Network", "TEXT NULL"),
     ];
 
     private static readonly (string Column, string Definition)[] RadioSettingsMigrationColumns =

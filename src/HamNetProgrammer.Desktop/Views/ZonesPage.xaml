@@ -61,6 +61,8 @@
                     <Button x:Name="RenameZoneButton" Content="Rename" Click="OnRenameZoneClicked" ToolTipService.ToolTip="Rename selected zone" />
                     <Button x:Name="TargetRadiosButton" Content="Radios..." Click="OnTargetRadiosClicked"
                             ToolTipService.ToolTip="Which radio(s) this zone (and its channels) get written to - untagged means all radios." />
+                    <Button x:Name="ZoneNetworkButton" Content="Network..." Click="OnZoneNetworkClicked"
+                            ToolTipService.ToolTip="Which DMR network this zone's hotspot is on, so only talkgroups that work there are offered." />
                     <Button x:Name="ManageRadiosButton" Content="Manage Radios..." Click="OnManageRadiosClicked"
                             ToolTipService.ToolTip="Add, rename, or delete named radios (e.g. a second physical AnyTone unit)." />
                     <Button x:Name="DeleteZoneButton" Content="Delete" Click="OnDeleteZoneClicked" ToolTipService.ToolTip="Delete selected zone" />
@@ -130,7 +132,7 @@
                                         <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" Foreground="#dce6ea"
                                                    TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Name}" />
                                         <TextBlock Grid.Column="2" Text="{Binding FrequencyMHz}" FontFamily="Consolas" FontSize="12" Foreground="#dce6ea" />
-                                        <TextBlock Grid.Column="3" Text="{Binding TalkGroup}" FontSize="12" Foreground="#dce6ea" />
+                                        <TextBlock Grid.Column="3" Text="{Binding TalkGroup}" FontSize="12" Foreground="{Binding TalkGroupBrush}" />
                                         <TextBlock Grid.Column="4" Text="{Binding ColorCodeSlot}" FontFamily="Consolas" FontSize="12" Foreground="#8896a0" />
                                         <utils:WrapPanel Grid.Column="5" Spacing="4">
                                             <Button Content="Edit" FontSize="10" Padding="6,2" Tag="{Binding ChannelId}" Click="OnEditChannelClicked" />

@@ -35,6 +35,9 @@
                         Group List fields here are a per-channel property (which list activates
                         when you scan or receive on THIS channel) - not the same thing as list
                         membership, which is edited on the Scan Lists/Group Lists pages themselves.
+                        "Network..." sets which DMR network the zone's hotspot is on (Brandmeister,
+                        FreeDMR or TGIF): only that network's talkgroups are then offered, and
+                        channels that won't work on it are marked.
                     </TextBlock>
                 </StackPanel>
             </Border>

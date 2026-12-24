@@ -29,7 +29,7 @@ public static class ContactPicker
 
     private sealed record PrivateOption(long? Id, string Display, long? DmrId, RadioIdSearchResult? Remote);
 
-    public static Picker Build(SqliteConnection db, long? initialContactId, string? preferredNetwork = null)
+    public static Picker Build(SqliteConnection db, long? initialContactId, string? preferredNetwork = null, string? zoneNetwork = null)
     {
         var initialIsPrivate = false;
         if (initialContactId is { } cid)
@@ -42,7 +42,7 @@ public static class ContactPicker
 
         Action<string>? forward = null;
         var groupPicker = TalkGroupPicker.Build(db, initialIsPrivate ? null : initialContactId,
-            "Search, or type a new talkgroup...", onChosen: o => forward?.Invoke(o.Display), preferredNetwork: preferredNetwork);
+            "Search, or type a new talkgroup...", onChosen: o => forward?.Invoke(o.Display), preferredNetwork: preferredNetwork, zoneNetwork: zoneNetwork);
         var privatePicker = BuildPrivatePicker(db, initialIsPrivate ? initialContactId : null,
             onChosen: o => forward?.Invoke(o.Display));
 

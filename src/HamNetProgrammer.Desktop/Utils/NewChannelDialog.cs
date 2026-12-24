@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Data.Sqlite;
 using HamNetProgrammer.Core.Data;
+using HamNetProgrammer.Core.Online;
 
 namespace HamNetProgrammer.Desktop.Utils;
 
@@ -81,7 +82,7 @@ public static class NewChannelDialog
         }
 
         var hasPattern = rxMhz is not null;
-        var contactPicker = ContactPicker.Build(db, null, preferredNetwork);
+        var contactPicker = ContactPicker.Build(db, null, preferredNetwork, NetworkDirectory.GetZoneNetwork(db, zoneId));
         var nameBox = new TextBox { MaxLength = 16 };
         var rxMhzBox = new TextBox { Text = rxMhz?.ToString("F5") ?? "" };
         var txMhzBox = new TextBox { Text = txMhz?.ToString("F5") ?? "" };

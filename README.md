@@ -28,9 +28,10 @@ feature in the app until that changes. Not yet a general release - see [Roadmap]
   Scan/Group/Roaming independently enable-able (or fully skipped) from the **Lists** page, and a
   "Sync Lists with Zones" automation that derives them from zone membership rather than maintaining
   them by hand.
-- **Digital Contacts** - talkgroup import from a shared backend (Brandmeister + TGIF + FreeDMR,
-  merged and deduped by DMR ID - the radio has no concept of "network", so the same number from two
-  sources is one contact, not two), with live search across the imported list.
+- **Digital Contacts** - live search across the talkgroup lists Brandmeister, FreeDMR and TGIF
+  publish. The lists are stored for offline use but never bulk-written to the radio.
+- **Zone networks** - set which network a zone's hotspot is on, and only that network's talkgroups
+  are offered for it; channels that won't work there are marked.
 - **Radio Settings** - GPS and APRS (Digital reporting via a DMR talkgroup), written to the radio.
   A few fields (GPS Mode, APRS Sending Text, GPS Template Text) are saved but deliberately not
   written yet - no independently-confirmed byte offset exists for them on the D878UV in either
@@ -64,7 +65,7 @@ feature in the app until that changes. Not yet a general release - see [Roadmap]
   - `Radios/TyT/` - the MD-380-family DFU/USB protocol (`TytDfuTransport`), transport-layer only.
   - `Radios/AtsMini/` - the ATS-Mini's serial protocol under H.J. Berndt's firmware (memory export/import, one command per ~6 s).
   - `Radios/Ferrite/` - RT-950 Pro under Ferrite firmware: `.ferrite` codeplug writer (format v2, 41-byte channel / 26-byte zone records), CHIRP CSV writer, UKAFG + ukrepeater.net readers.
-  - `Online/` - talkgroup import from the shared backend.
+  - `Online/` - the networks' talkgroup lists, and which talkgroups work on which network.
   - `Diagnostics/` - write-session audit logging, risk-tier catalog, diagnostic report packaging.
 - `src/HamNetProgrammer.Desktop` - the WinUI3 application.
 - `src/HamNetProgrammer.Cli` - console entry point, used for hardware validation and one-off

@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using HamNetProgrammer.Core.Online;
 
 namespace HamNetProgrammer.Core.Data;
 
@@ -34,6 +35,7 @@ public static class CodeplugHealthCheck
         AddIfAny(findings, FindScanListDriftFromZones(db));
         AddIfAny(findings, FindGroupListDriftFromZones(db));
         AddIfAny(findings, FindDuplicateTalkGroups(db));
+        AddIfAny(findings, FindTalkGroupsNotOnZoneNetwork(db));
 
         return findings;
     }
@@ -147,6 +149,25 @@ public static class CodeplugHealthCheck
         var details = groups.Select(g =>
             $"TG{g.DmrId}: {string.Join(", ", g.Contacts.Select(c => $"'{c.Name}'{(c.Network is null ? " (manual)" : $" ({c.Network})")}"))}").ToList();
         return new HealthCheckFinding("Duplicate Talkgroups", $"{groups.Count} DMR ID(s) have more than one contact - use \"Merge Duplicate Talkgroups\" to clean these up.", details);
+    }
+
+    // ---- Talkgroups that don't exist on the network the zone's hotspot is on ----
+
+    // Only zones the user has given a network to are checked, so nothing is guessed.
+    private static HealthCheckFinding? FindTalkGroupsNotOnZoneNetwork(SqliteConnection db)
+    {
+        var zones = new List<(long Id, string Name, string Network)>();
+        using (var cmd = db.CreateCommand())
+        {
+            cmd.CommandText = "SELECT Id, Name, Network FROM Zones WHERE IsActive = 1 AND Network IS NOT NULL ORDER BY Name;";
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read()) zones.Add((reader.GetInt64(0), reader.GetString(1), reader.GetString(2)));
+        }
+
+        var details = zones.SelectMany(z => NetworkDirectory.FindProblems(db, z.Network, z.Id)
+            .Select(p => $"Zone '{z.Name}': '{p.ChannelName}' - {p.Reason}.")).ToList();
+        if (details.Count == 0) return null;
+        return new HealthCheckFinding("Talkgroups Not On This Network", $"{details.Count} channel(s) use a talkgroup that won't work on their zone's network.", details);
     }
 
     private static HashSet<long> GetChannelIds(SqliteConnection db, string table, string keyColumn, long keyValue)

@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Data.Sqlite;
 using HamNetProgrammer.Core.Data;
+using HamNetProgrammer.Core.Online;
 using HamNetProgrammer.Core.Radios.AnyTone;
 
 namespace HamNetProgrammer.Desktop.Utils;
@@ -67,7 +68,7 @@ public static class ChannelEditDialog
         var groupListId = GetLongOrNull(13);
         reader.Close();
 
-        var contactPicker = ContactPicker.Build(db, contactId);
+        var contactPicker = ContactPicker.Build(db, contactId, zoneNetwork: NetworkDirectory.GetChannelNetwork(db, channelId));
 
         var radioIdCombo = BuildPickerCombo(db, "SELECT Id, Callsign FROM RadioIds ORDER BY Callsign;", radioIdId);
         var scanListCombo = BuildPickerCombo(db, "SELECT Id, Name FROM ScanLists ORDER BY Name;", scanListId);
