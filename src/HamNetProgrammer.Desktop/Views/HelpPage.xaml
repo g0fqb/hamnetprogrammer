@@ -123,7 +123,7 @@
 
             <Border Background="#1a232c" CornerRadius="8" Padding="16">
                 <StackPanel Spacing="6">
-                    <TextBlock Text="Radio" FontSize="15" FontWeight="Bold" Foreground="#dce6ea" />
+                    <TextBlock Text="AnyTone 878" FontSize="15" FontWeight="Bold" Foreground="#dce6ea" />
                     <TextBlock Foreground="#aabbc4" FontSize="13" TextWrapping="Wrap">
                         Connects to the AT-D878UV over its USB programming cable.
                     </TextBlock>

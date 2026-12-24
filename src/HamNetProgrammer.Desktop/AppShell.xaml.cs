@@ -89,7 +89,7 @@ public class AppShell : Window
             CreateNavItem("Radio IDs", Glyphs.IconRadioId, "radioids"),
             CreateNavItem("Health Check", Glyphs.IconHealthCheck, "healthcheck"),
             CreateNavItem("Lists", Glyphs.IconCheck, "lists"),
-            CreateNavItem("Radio", Glyphs.IconRadio, "radio"),
+            CreateNavItem("AnyTone 878", Glyphs.IconRadio, "radio"),
             CreateNavItem("Scanner", Glyphs.IconScanner, "scanner"),
             CreateNavItem("MD-380", Glyphs.IconRadio, "md380"),
             CreateNavItem("ATS-Mini", Glyphs.IconRadio, "atsmini"),

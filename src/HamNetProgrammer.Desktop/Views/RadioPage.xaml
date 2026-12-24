@@ -11,7 +11,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <TextBlock Grid.Row="0" Text="Radio" FontSize="22" FontWeight="Bold" Foreground="#e0924a" Margin="0,0,0,12" />
+        <TextBlock Grid.Row="0" Text="AnyTone 878" FontSize="22" FontWeight="Bold" Foreground="#e0924a" Margin="0,0,0,12" />
 
         <!-- Header and status bar (below) are Auto-height siblings of this row, so they always get
              their natural space reserved first and stay visible regardless of window size - this
