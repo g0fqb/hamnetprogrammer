@@ -91,8 +91,22 @@ public sealed partial class RadioPage : Page
         _uiQueue.TryEnqueue(() =>
         {
             LogText.Text += (LogText.Text.Length > 0 ? "\n" : "") + message;
+            // No point giving an empty box space the buttons could use.
+            LogPanel.Visibility = Visibility.Visible;
+            LogRow.Height = new GridLength(2, GridUnitType.Star);
         });
     }
+
+    private void OnCardsViewChanged(object? sender, ScrollViewerViewChangedEventArgs e) => UpdateMoreBelow();
+
+    private void OnCardsSizeChanged(object sender, SizeChangedEventArgs e) => _uiQueue.TryEnqueue(UpdateMoreBelow);
+
+    private void UpdateMoreBelow() =>
+        MoreBelowButton.Visibility = CardsScrollViewer.Visibility == Visibility.Visible
+            && CardsScrollViewer.ScrollableHeight - CardsScrollViewer.VerticalOffset > 12 ? Visibility.Visible : Visibility.Collapsed;
+
+    private void OnMoreBelowClicked(object sender, RoutedEventArgs e) =>
+        CardsScrollViewer.ChangeView(null, CardsScrollViewer.VerticalOffset + CardsScrollViewer.ViewportHeight * 0.8, null);
 
     // Runs when the text or the box changes size. Scrolling straight after adding text used the
     // height from before it, which left the newest line just out of sight.
@@ -234,6 +248,7 @@ public sealed partial class RadioPage : Page
             RebootNoticeBanner.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             CardsScrollViewer.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
             CardsRow.Height = new GridLength(visible ? 0 : 3, GridUnitType.Star);
+            UpdateMoreBelow();
         });
 
     /// <summary>Reports a finished operation's outcome persistently (fills the progress bar,
