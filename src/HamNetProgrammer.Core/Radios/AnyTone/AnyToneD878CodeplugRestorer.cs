@@ -139,6 +139,14 @@ public static class AnyToneD878CodeplugRestorer
             .Where(r => !OverlapsAnySharedBlock(r.Address, r.Length))
             .ToList();
 
+    /// <summary>The call-routing table that goes with a dump's talkgroup list. Dumps don't include it, and
+    /// restoring the list without it can send channels to the wrong talkgroup. Null if the dump has no
+    /// talkgroup list; throws InvalidOperationException if it only has part of one.</summary>
+    public static EncodedRegion? BuildContactIdTable(DumpReader dump) =>
+        dump.RegionSucceeded("TalkGroupListUsed")
+            ? new EncodedRegion("ContactIdTable", AnyToneD878CodeplugEncoder.ContactIdTableAddress, AnyToneD878CodeplugEncoder.BuildContactIdTable(dump))
+            : null;
+
     // The Has*(writtenRegions) overloads below check for the synthetic composite names
     // (e.g. "ZoneChannelDefaults (read-modify-write)") that only ever appear in a write/restore
     // session's audit log - a raw dump never contains them, only the individual sub-regions. These

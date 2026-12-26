@@ -264,6 +264,12 @@ public sealed partial class RadioSettingsPage : Page
 
     private void OnSaveClicked(object sender, RoutedEventArgs e)
     {
+        if (_talkGroupPicker!.Problem() is { } problem)
+        {
+            StatusText.Text = $"Not saved. {problem}";
+            return;
+        }
+
         try
         {
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);

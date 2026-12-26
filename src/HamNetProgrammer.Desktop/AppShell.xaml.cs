@@ -264,7 +264,18 @@ public class AppShell : Window
     {
         var btn = new Button
         {
-            Content = Glyphs.IconPeople + " Follow us on Facebook",
+            // The icon needs its own FontIcon: in plain button text the letter font has no such symbol
+            // and it shows as an empty box.
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                Children =
+                {
+                    new FontIcon { Glyph = Glyphs.IconPeople, FontSize = 12 },
+                    new TextBlock { Text = "Follow us on Facebook" },
+                },
+            },
             Padding = new Thickness(10, 4, 10, 4),
             FontSize = 12,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,

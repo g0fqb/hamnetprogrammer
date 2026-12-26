@@ -31,6 +31,19 @@ public static class DumpComparer
         AnyToneD878CodeplugEncoder.ZoneChannelDefaultsBlockAddress + AnyToneD878CodeplugEncoder.WorkModeZoneBIndexOffset,
     ];
 
+    /// <summary>Whether the radio changes this byte by itself in normal use: the selected zone, and the
+    /// channel last used in each zone. Turning the channel knob while a write was being checked looked
+    /// like a fault and caused a needless repair (real radio, 2026-12-26). Everything around these bytes
+    /// is still checked, so an erased or damaged block is still caught.</summary>
+    internal static bool IsChangedByTheRadio(uint address)
+    {
+        const int bytesForAllZones = 250 * 2;
+        const uint block = AnyToneD878CodeplugEncoder.ZoneChannelDefaultsBlockAddress;
+        return KnownDynamicAddresses.Contains(address)
+            || (address >= block + AnyToneD878CodeplugEncoder.ZoneAChannelOffset && address < block + AnyToneD878CodeplugEncoder.ZoneAChannelOffset + bytesForAllZones)
+            || (address >= block + AnyToneD878CodeplugEncoder.ZoneBChannelOffset && address < block + AnyToneD878CodeplugEncoder.ZoneBChannelOffset + bytesForAllZones);
+    }
+
     public static DumpComparisonResult Compare(DumpReader before, DumpReader after)
     {
         var mismatched = new List<string>();

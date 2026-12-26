@@ -77,6 +77,13 @@ public sealed class LastWrittenRegionCache
         Save();
     }
 
+    /// <summary>For a restore, which doesn't know which of the user's radios is connected.</summary>
+    public void InvalidateAll()
+    {
+        _entries.Clear();
+        Save();
+    }
+
     private void Save()
     {
         var json = JsonSerializer.Serialize(_entries.Values.ToList(), new JsonSerializerOptions { WriteIndented = true });

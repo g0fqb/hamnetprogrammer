@@ -37,6 +37,7 @@ public sealed partial class RadioPage : Page
     // The most recent "Connected: ..." label, so WatchRadioSettleAsync can restore the exact same
     // text once a radio reappears after resetting, without every caller having to pass it in.
     private string? _lastConnectedLabel;
+    private string? _connectedDeviceId;
     private string? _lastDiagnosticsSession;
 
     private readonly PortListWatcher _portWatcher;
@@ -51,7 +52,8 @@ public sealed partial class RadioPage : Page
         // constructor (and RefreshPorts) only runs once per app session.
         this.NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
         _uiQueue = DispatcherQueue.GetForCurrentThread();
-        ShowDetailsCheckBox.IsChecked = File.Exists(AppPaths.ShowDetailsTickedPath);
+        ShowDetailsCheckBox.IsChecked = File.Exists(AppPaths.ShowLogTickedPath);
+        SelectSavedCallsignArea();
         _portWatcher = new PortListWatcher(this, PortComboBox, () => _operationInProgress || _radioSettling, () => _connected);
         RefreshPorts();
         // Write/Backup/Contribute default to IsEnabled="True" in XAML - without this call they'd
@@ -73,30 +75,33 @@ public sealed partial class RadioPage : Page
 
     private string? SelectedPort => PortComboBox.SelectedItem as string;
 
-    private readonly List<(string Text, bool IsDetail)> _logLines = [];
+    // Things worth reading since the last operation started. The log is normally hidden, so these are
+    // counted beside the "Show details" box.
+    private int _notes;
 
-    /// <summary>A message for everyone, so in plain words. Anything about regions, blocks or
-    /// addresses belongs in <see cref="LogDetail"/>.</summary>
-    private void Log(string message) => AddLogLine(message, isDetail: false);
+    /// <summary>A step of the operation. Only seen with "Show details" ticked, so anything the user has
+    /// to know belongs in SetComplete's message or <see cref="LogImportant"/> as well.</summary>
+    private void Log(string message) => AddLogLine(message, important: false);
 
-    /// <summary>Only shown with "Show technical details" ticked.</summary>
-    private void LogDetail(string message) => AddLogLine(message, isDetail: true);
+    private void LogDetail(string message) => AddLogLine(message, important: false);
+
+    /// <summary>Something the user should look at even though the operation carried on.</summary>
+    private void LogImportant(string message) => AddLogLine(message, important: true);
 
     // A few warnings turn up on every write of a perfectly good codeplug: a channel in two zones, a
-    // zone of analogue channels, the built-in All Call contact. Those are details; the rest need reading.
-    private void LogWarning(string warning) => AddLogLine($"  Note: {warning}", isDetail:
-        warning.Contains("already had a different", StringComparison.Ordinal)
-        || warning.Contains("has no channels with a talkgroup", StringComparison.Ordinal)
-        || warning.Contains("'All Call'", StringComparison.Ordinal));
+    // zone of analogue channels, the built-in All Call contact. The rest need reading.
+    private void LogWarning(string warning) => AddLogLine($"  Note: {warning}", important:
+        !(warning.Contains("already had a different", StringComparison.Ordinal)
+          || warning.Contains("has no channels with a talkgroup", StringComparison.Ordinal)
+          || warning.Contains("'All Call'", StringComparison.Ordinal)));
 
     private void OnShowDetailsClicked(object sender, RoutedEventArgs e)
     {
-        var show = ShowDetailsCheckBox.IsChecked == true;
-        LogText.Text = string.Join("\n", _logLines.Where(l => show || !l.IsDetail).Select(l => l.Text));
+        UpdateLogPanel();
         try
         {
-            if (show) File.WriteAllText(AppPaths.ShowDetailsTickedPath, "");
-            else File.Delete(AppPaths.ShowDetailsTickedPath);
+            if (ShowDetailsCheckBox.IsChecked == true) File.WriteAllText(AppPaths.ShowLogTickedPath, "");
+            else File.Delete(AppPaths.ShowLogTickedPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -104,17 +109,24 @@ public sealed partial class RadioPage : Page
         }
     }
 
-    private void AddLogLine(string message, bool isDetail)
+    private void AddLogLine(string message, bool important)
     {
         _uiQueue.TryEnqueue(() =>
         {
-            _logLines.Add((message, isDetail));
-            if (isDetail && ShowDetailsCheckBox.IsChecked != true) return;
             LogText.Text += (LogText.Text.Length > 0 ? "\n" : "") + message;
-            // No point giving an empty box space the buttons could use.
-            LogPanel.Visibility = Visibility.Visible;
-            LogRow.Height = new GridLength(2, GridUnitType.Star);
+            if (important) _notes++;
+            UpdateLogPanel();
         });
+    }
+
+    private void UpdateLogPanel()
+    {
+        // No point giving an empty box space the buttons could use.
+        var show = ShowDetailsCheckBox.IsChecked == true && LogText.Text.Length > 0;
+        LogPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        LogRow.Height = show ? new GridLength(2, GridUnitType.Star) : new GridLength(0);
+        NotesText.Visibility = _notes > 0 ? Visibility.Visible : Visibility.Collapsed;
+        NotesText.Text = _notes == 1 ? "1 note to read" : $"{_notes} notes to read";
     }
 
     private void OnCardsViewChanged(object? sender, ScrollViewerViewChangedEventArgs e) => UpdateMoreBelow();
@@ -161,15 +173,24 @@ public sealed partial class RadioPage : Page
             // available whenever a radio is connected, same as Write/Backup/Sync.
             RestoreButton.IsEnabled = enabled && _connected;
             RefreshButton.IsEnabled = !_operationInProgress;
+            PortComboBox.IsEnabled = !_operationInProgress;
+            CallsignAreaComboBox.IsEnabled = !_operationInProgress;
         });
     }
 
     private void SetBusy(bool busy, string status = "")
     {
+        var starting = busy && !_operationInProgress;
         _operationInProgress = busy;
         UpdateButtonStates();
         _uiQueue.TryEnqueue(() =>
         {
+            if (starting)
+            {
+                _notes = 0;
+                UpdateLogPanel();
+            }
+
             // Only touch the progress bar/status text when a new operation is STARTING - when
             // busy goes false, whatever SetProgress/SetComplete last wrote stays on screen rather
             // than being blanked, which was the actual complaint: a fast operation could finish
@@ -266,9 +287,6 @@ public sealed partial class RadioPage : Page
         _uiQueue.TryEnqueue(() =>
         {
             RebootNoticeBanner.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-            CardsScrollViewer.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
-            CardsRow.Height = new GridLength(visible ? 0 : 3, GridUnitType.Star);
-            UpdateMoreBelow();
         });
 
     /// <summary>Reports a finished operation's outcome persistently (fills the progress bar,
@@ -331,6 +349,24 @@ public sealed partial class RadioPage : Page
         }
     }
 
+    /// <summary>Shows the radio as connected from USB alone, so that it isn't restarted just to say
+    /// hello. False if it has to be asked.</summary>
+    private bool ConnectFromUsb(string port)
+    {
+        if (AnyToneUsb.RememberedDeviceId is not { } deviceId || !AnyToneUsb.FindPorts().Contains(port)) return false;
+        _connectedDeviceId = deviceId;
+        SetConnectionStatus(true, DescribeDevice(deviceId, port));
+        Log($"Radio found on {port}.");
+        SetComplete(true, "Radio found and ready.");
+        return true;
+    }
+
+    private void RememberRadio(string deviceId)
+    {
+        _connectedDeviceId = deviceId;
+        AnyToneUsb.RememberedDeviceId = deviceId;
+    }
+
     private async void OnAutoDetectClicked(object sender, RoutedEventArgs e)
     {
         if (_operationInProgress) return;
@@ -340,6 +376,20 @@ public sealed partial class RadioPage : Page
         {
             Log("No serial ports found.");
             return;
+        }
+
+        // Other equipment shouldn't be sent AnyTone commands, so when USB shows where the radio is,
+        // only that port is tried.
+        var usbPorts = AnyToneUsb.FindPorts();
+        if (usbPorts.Count > 0) ports = [.. usbPorts];
+        if (usbPorts.Count == 1 && AnyToneUsb.RememberedDeviceId is not null)
+        {
+            var index = ((IReadOnlyList<string>)PortComboBox.ItemsSource).ToList().IndexOf(usbPorts[0]);
+            if (index >= 0)
+            {
+                PortComboBox.SelectedIndex = index;
+                if (ConnectFromUsb(usbPorts[0])) return;
+            }
         }
 
         SetBusy(true, "Auto-detecting radio...");
@@ -387,6 +437,7 @@ public sealed partial class RadioPage : Page
                 var index = items.ToList().IndexOf(result.Port);
                 if (index >= 0) PortComboBox.SelectedIndex = index;
             });
+            RememberRadio(result.DeviceId);
             SetConnectionStatus(true, DescribeDevice(result.DeviceId, result.Port));
             Log($"Radio found on {result.Port}.");
             SetBusy(false);
@@ -414,6 +465,8 @@ public sealed partial class RadioPage : Page
             return;
         }
 
+        if (ConnectFromUsb(port)) return;
+
         SetBusy(true, "Testing connection...");
         LogDetail($"Opening {port}...");
 
@@ -438,6 +491,7 @@ public sealed partial class RadioPage : Page
         {
             LogDetail($"Device identifier: {result.Message}");
             Log("Radio found and working.");
+            RememberRadio(result.Message);
             SetConnectionStatus(true, DescribeDevice(result.Message, port));
             SetBusy(false);
             await WatchRadioSettleAsync(port, "after being detected");
@@ -452,6 +506,57 @@ public sealed partial class RadioPage : Page
             SetComplete(false, $"Connection failed: {result.Message}");
             SetBusy(false);
         }
+    }
+
+    /// <summary>Opens a programming session, for the model the user has just agreed to. Everything they
+    /// have to answer must come before this: from here the radio shows "PC Write" and the only way out,
+    /// even for Cancel, is a restart. Reports its own problems and returns null; on success the page is
+    /// left busy and the caller owns the open session.</summary>
+    private async Task<AnyToneD878Transport?> OpenRadioAsync(string port, string expectedDeviceId)
+    {
+        SetBusy(true, "Identifying radio...");
+        Log("Checking which radio is connected...");
+        var radio = new AnyToneD878Transport(port);
+        string deviceId;
+        try
+        {
+            deviceId = await Task.Run(() =>
+            {
+                radio.Open();
+                radio.StartProgrammingSession();
+                return radio.ReadDeviceId();
+            });
+        }
+        catch (Exception ex)
+        {
+            radio.Dispose();
+            AnyToneUsb.RememberedDeviceId = null; // so that Test Connection really asks next time
+            Log($"Error identifying device: {ex.Message}");
+            SetConnectionStatus(false, "Not connected.");
+            SetComplete(false, $"Could not identify device: {ex.Message}");
+            SetBusy(false);
+            return null;
+        }
+
+        LogDetail($"Device identifier: {deviceId}");
+        SetConnectionStatus(true, DescribeDevice(deviceId, port));
+        RememberRadio(deviceId);
+        if (deviceId == expectedDeviceId) return radio;
+
+        try
+        {
+            await Task.Run(radio.EndProgrammingSession);
+        }
+        catch (Exception ex)
+        {
+            LogImportant($"Error releasing radio (it may still show 'PC Write' until power-cycled): {ex.Message}");
+        }
+        radio.Dispose();
+        SetBusy(false);
+        await WatchRadioSettleAsync(port, "after a different radio was found");
+        SetConnectionStatus(false, "Not connected.");
+        SetComplete(false, $"Nothing was changed: a different model of radio is connected now ({deviceId}). Press Test Connection, then try again.");
+        return null;
     }
 
     private async void OnWriteCodeplugClicked(object sender, RoutedEventArgs e)
@@ -483,95 +588,22 @@ public sealed partial class RadioPage : Page
             }
         }
 
-        // Automatic, not a dismissable warning (changed 2026-08-16 after a real-hardware incident):
-        // a stale ContactIndex doesn't show blank or garbled - it shows a different, entirely
-        // legitimate-looking talkgroup name (e.g. a channel meant for "Yorkshire" silently playing
-        // "Nordrhein-Westfalen"), which is far easier to miss than any dialog wording could
-        // realistically prevent. See ContactsAreStaleAsync's remarks.
-        var includeTalkGroups = ContactsAreStale();
-        if (includeTalkGroups)
-            Log("Your talkgroups have changed, so this write will update the radio's talkgroup list too. That is normal and only takes a little longer - you don't need to run Sync Reference Data.");
-
-        SetBusy(true, "Identifying radio...");
-        Log("Checking which radio is connected...");
-
-        // One continuous session now covers identify through the final commit, instead of three
-        // separate sessions (identify, baseline backup, write) each ending and restarting. Ending
-        // ANY session costs a real reboot/re-enumerate (~10-25s) - confirmed directly on real
-        // hardware that the old three-session shape cost four full reboots for one Write Codeplug
-        // run (three unnecessary, plus the one actually unavoidable for the commit itself). The
-        // radio just idles on its "PC Write" screen while this session is held open across the
-        // disclaimer dialog wait below - nothing in either reference source, or this project's own
-        // hardware testing, suggests an open-but-idle session times out or causes harm.
-        (AnyToneD878Transport Radio, string DeviceId) identified;
-        try
+        if (_connectedDeviceId is not { } deviceId)
         {
-            identified = await Task.Run(() =>
-            {
-                var r = new AnyToneD878Transport(port);
-                r.Open();
-                r.StartProgrammingSession();
-                var id = r.ReadDeviceId();
-                return (r, id);
-            });
-        }
-        catch (Exception ex)
-        {
-            Log($"Error identifying device: {ex.Message}");
-            SetConnectionStatus(false, "Not connected.");
-            SetComplete(false, $"Could not identify device: {ex.Message}");
-            SetBusy(false);
+            SetComplete(false, "Press Test Connection first.");
             return;
         }
-
-        var radio = identified.Radio;
-        var deviceId = identified.DeviceId;
+        // Hard block, not just a stronger disclaimer - a model whose erase-block layout isn't confirmed
+        // could be damaged with no known way back.
         var profile = RadioRiskCatalog.Lookup(deviceId);
-        LogDetail($"Device identifier: {deviceId} ({profile.ModelLabel}, {profile.Tier} risk).");
-        SetConnectionStatus(true, DescribeDevice(deviceId, port));
-        SetBusy(false);
-
-        // Hard block, not just a stronger disclaimer - Write is destructive (unlike Read, which
-        // was already gated this way). A Moderate/High/Unknown model's erase-block layout isn't
-        // confirmed, so a bad write here could land exactly like the D878UV lock-screen incident
-        // with no known recovery path. Same wording pattern as Read Codeplug's existing refusal.
         if (profile.Tier != RadioRiskTier.Validated)
         {
             Log($"Not written: this app hasn't been proven safe on the {profile.ModelLabel} yet.");
-            LogDetail("Releasing the radio from programming mode...");
-            try
-            {
-                await Task.Run(() =>
-                {
-                    radio.EndProgrammingSession();
-                    radio.Close();
-                });
-            }
-            catch (Exception ex)
-            {
-                Log($"Error releasing radio (it may still show 'PC Write' until power-cycled): {ex.Message}");
-            }
             SetComplete(false, $"{profile.ModelLabel} isn't a hardware-verified model for Write Codeplug - writing to it could corrupt settings in ways this tool doesn't know how to detect or undo, with no guaranteed recovery. Use \"Contribute a Memory Sample\" instead so this model can be properly validated before writing is ever enabled for it.");
             return;
         }
 
-        if (!await RiskDisclaimerDialog.ShowAsync(this.XamlRoot, profile))
-        {
-            Log("Write cancelled. Nothing was changed.");
-            try
-            {
-                await Task.Run(() =>
-                {
-                    radio.EndProgrammingSession();
-                    radio.Close();
-                });
-            }
-            catch (Exception ex)
-            {
-                Log($"Error releasing radio (it may still show 'PC Write' until power-cycled): {ex.Message}");
-            }
-            return;
-        }
+        if (!await RiskDisclaimerDialog.ShowAsync(this.XamlRoot, profile)) return;
 
         // Ask which physical radio this is only when it's actually ambiguous - a single-AnyTone
         // setup (the common case, and every setup before a second unit existed) sees no extra
@@ -583,24 +615,19 @@ public sealed partial class RadioPage : Page
         var radioProfileName = anyToneProfiles.Count <= 1
             ? (anyToneProfiles.FirstOrDefault()?.Name ?? ZoneRadioTargets.AnyTone)
             : await WriteRadioProfilePickerDialog.ShowAsync(this.XamlRoot, anyToneProfiles);
+        if (radioProfileName is null) return;
 
-        if (radioProfileName is null)
-        {
-            Log("Write cancelled. Nothing was changed.");
-            try
-            {
-                await Task.Run(() =>
-                {
-                    radio.EndProgrammingSession();
-                    radio.Close();
-                });
-            }
-            catch (Exception ex)
-            {
-                Log($"Error releasing radio (it may still show 'PC Write' until power-cycled): {ex.Message}");
-            }
-            return;
-        }
+        // Automatic, not a dismissable warning (changed 2026-08-16 after a real-hardware incident):
+        // a stale ContactIndex doesn't show blank or garbled - it shows a different, entirely
+        // legitimate-looking talkgroup name (e.g. a channel meant for "Yorkshire" silently playing
+        // "Nordrhein-Westfalen"), which is far easier to miss than any dialog wording could
+        // realistically prevent. See ContactsAreStaleAsync's remarks.
+        var includeTalkGroups = ContactsAreStale();
+        if (includeTalkGroups)
+            Log("Your talkgroups have changed, so this write will update the radio's talkgroup list too. That is normal and only takes a little longer - you don't need to run Sync Reference Data.");
+
+        // One session covers everything through the final commit: ending any session costs a restart.
+        if (await OpenRadioAsync(port, deviceId) is not { } radio) return;
         LogDetail($"Writing as radio profile '{radioProfileName}'.");
         // Everything goes in one session unless that has already failed, in which case section by
         // section, sending every section. Read here - Task.Run below has no UI thread access.
@@ -862,7 +889,7 @@ public sealed partial class RadioPage : Page
 
                 if (sharedBlockFailures.Count > 0)
                 {
-                    Log("Some parts of the radio did not check out, even after trying again:");
+                    LogImportant("Some parts of the radio did not check out, even after trying again:");
                     foreach (var f in sharedBlockFailures) Log($"  {f}");
                     Log("Check the radio before relying on it.");
                 }
@@ -960,7 +987,7 @@ public sealed partial class RadioPage : Page
                     regionCache.InvalidateProfile(radioProfileName);
                     plan.Send((address, data) => radio.WriteMemory(address, data), (block, sent, total) =>
                     {
-                        auditLog.LogRegion($"Block 0x{block.BlockAddress:x8}", block.Chunks[0].Address, block.Chunks.Count * 16, "sent");
+                        auditLog.LogRegion($"Block 0x{block.BlockAddress:x8}", block.Chunks[0].Address, block.Chunks.Count * 16, WriteSessionAuditLog.SentStatus);
                         SetProgress(sent, total, $"Writing... ({sent:N0}/{total:N0} bytes)");
                     });
                     radio.EndProgrammingSession();
@@ -1037,7 +1064,7 @@ public sealed partial class RadioPage : Page
                                 DumpReader.Load(after + ".bin", after + ".manifest.csv"));
                             if (unexpected.Count > 0)
                             {
-                                Log($"WARNING: areas this write should not have touched have changed: {string.Join(", ", unexpected)}");
+                                LogImportant($"WARNING: areas this write should not have touched have changed: {string.Join(", ", unexpected)}");
                                 auditLog.LogNote($"UNEXPECTED CHANGES: {string.Join(", ", unexpected)}");
                             }
                         }
@@ -1051,7 +1078,7 @@ public sealed partial class RadioPage : Page
             {
                 Log($"Error: {ex.Message}");
                 if (committed)
-                    Log("The radio had already been written to before this error. Use Restore Previous Codeplug if anything looks wrong.");
+                    LogImportant("The radio had already been written to before this error. Use Restore Previous Codeplug if anything looks wrong.");
                 regionCache.InvalidateProfile(radioProfileName);
                 auditLog.End("failed", ex.Message);
                 return (Success: false, Message: ex.Message, Committed: committed);
@@ -1097,11 +1124,15 @@ public sealed partial class RadioPage : Page
     /// <summary>Polls for the port to disappear (the USB drop after EndProgrammingSession) and
     /// then reappear, rather than assuming a fixed delay - observed re-enumeration time varies
     /// roughly 10-25s across write cycles.</summary>
-    private static bool WaitForPortToReturn(string port, TimeSpan timeout)
+    private static bool WaitForPortToReturn(string port, TimeSpan timeout, WriteSessionAuditLog? auditLog = null)
     {
-        var deadline = DateTime.Now + timeout;
+        var started = DateTime.Now;
+        var deadline = started + timeout;
         while (DateTime.Now < deadline && SerialPort.GetPortNames().Contains(port))
             Thread.Sleep(500);
+        auditLog?.LogNote(DateTime.Now < deadline
+            ? $"Radio's port went away after {(DateTime.Now - started).TotalSeconds:0.0} s."
+            : "Radio's port was never seen to go away.");
         while (DateTime.Now < deadline)
         {
             if (SerialPort.GetPortNames().Contains(port)) return true;
@@ -1276,6 +1307,9 @@ public sealed partial class RadioPage : Page
                 typeof(RadioPage).Assembly.GetName().Version?.ToString() ?? "dev");
             try
             {
+                var sentBlocks = WriteSessionAuditLog.ReadSentBlocks(Path.Combine(sessionFolder, "audit.jsonl"));
+                if (sentBlocks.Count > 0) return RestoreOnePass(port, sessionFolder, sentBlocks, auditLog);
+
                 var writtenRegions = WriteSessionAuditLog.ReadWrittenRegions(Path.Combine(sessionFolder, "audit.jsonl"));
                 if (writtenRegions.Count == 0)
                 {
@@ -1325,7 +1359,7 @@ public sealed partial class RadioPage : Page
                         return (Success: true, Message: $"Verified - radio matches its pre-write baseline exactly ({comparison.RegionsCompared} regions compared).");
                     }
 
-                    Log($"WARNING: {comparison.MismatchedRegionNames.Count} part(s) of the radio have changed since that backup:");
+                    LogImportant($"WARNING: {comparison.MismatchedRegionNames.Count} part(s) of the radio have changed since that backup:");
                     foreach (var name in comparison.MismatchedRegionNames) Log($"  MISMATCH: {name}");
                     auditLog.End("failed", $"{comparison.MismatchedRegionNames.Count} region(s) differ from baseline.");
                     return (Success: false,
@@ -1351,6 +1385,7 @@ public sealed partial class RadioPage : Page
                         throw new InvalidOperationException($"That backup came from a different model of radio, not this one ({restoreDeviceId}). Nothing was changed.");
                 }
 
+                ForgetWhatIsOnTheRadio();
                 var restored = AnyToneD878CodeplugRestorer.RestorePlainRegions(port, baseline, writtenRegions, AnyToneD878CodeplugRestorer.PlainRegionMaxBytesPerSession, (region, index, total) =>
                 {
                     if (region.Skipped)
@@ -1407,7 +1442,7 @@ public sealed partial class RadioPage : Page
 
                 if (sharedBlockFailures.Count > 0)
                 {
-                    Log("WARNING: some parts of the radio did not restore correctly, even after trying again:");
+                    LogImportant("WARNING: some parts of the radio did not restore correctly, even after trying again:");
                     foreach (var f in sharedBlockFailures) Log($"  {f}");
                     Log("Check the radio before relying on it.");
                 }
@@ -1457,14 +1492,14 @@ public sealed partial class RadioPage : Page
                     }
                     else
                     {
-                        Log($"WARNING: {restoreComparison.MismatchedRegionNames.Count} part(s) of the radio still don't match the backup:");
+                        LogImportant($"WARNING: {restoreComparison.MismatchedRegionNames.Count} part(s) of the radio still don't match the backup:");
                         foreach (var name in restoreComparison.MismatchedRegionNames) Log($"  MISMATCH: {name}");
                     }
                     auditLog.LogNote($"Post-restore verification: {restoreComparison.RegionsCompared} compared, {restoreComparison.MismatchedRegionNames.Count} mismatch(es).");
                 }
                 else
                 {
-                    Log("WARNING: the radio took too long to come back, so the restore hasn't been checked.");
+                    LogImportant("WARNING: the radio took too long to come back, so the restore hasn't been checked.");
                     auditLog.LogNote("WARNING: radio did not re-enumerate within 45s after restore.");
                 }
 
@@ -1506,14 +1541,173 @@ public sealed partial class RadioPage : Page
         SetBusy(false);
     }
 
+    /// <summary>After a restore the radio holds an older talkgroup list and older channels, so the next
+    /// write must send everything rather than trust what the last one left there.</summary>
+    private static void ForgetWhatIsOnTheRadio()
+    {
+        LastWrittenRegionCache.Load(AppPaths.LastWrittenRegionsCachePath).InvalidateAll();
+        using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "UPDATE RadioSettings SET LastSyncedContactCount = -1, LastSyncedMaxContactId = 0 WHERE Id = 1;";
+        cmd.ExecuteNonQuery();
+    }
+
+    // Exceptions are left to OnRestoreClicked, which reports them.
+    private (bool Success, string Message) RestoreOnePass(string port, string sessionFolder,
+        IReadOnlyList<(string Name, uint Address, int Length)> sentBlocks, WriteSessionAuditLog auditLog)
+    {
+        var backup = DumpReader.Load(Path.Combine(sessionFolder, "baseline_before.bin"), Path.Combine(sessionFolder, "baseline_before.manifest.csv"));
+        IReadOnlyList<AnyToneD878OnePassPlan> plans;
+
+        AnyToneD878Transport OpenRadio()
+        {
+            var radio = new AnyToneD878Transport(port);
+            try
+            {
+                radio.Open();
+                radio.StartProgrammingSession();
+                var deviceId = radio.ReadDeviceId();
+                SetConnectionStatus(true, DescribeDevice(deviceId, port));
+                // Session folders are named <date>_<time>_<device id>.
+                var safeId = string.Join("_", deviceId.Split(Path.GetInvalidFileNameChars()));
+                if (!Path.GetFileName(sessionFolder).EndsWith($"_{safeId}", StringComparison.OrdinalIgnoreCase))
+                {
+                    radio.EndProgrammingSession();
+                    throw new InvalidOperationException($"That backup came from a different model of radio, not this one ({deviceId}). Nothing was changed.");
+                }
+                return radio;
+            }
+            catch
+            {
+                radio.Dispose();
+                throw;
+            }
+        }
+
+        // Cancelling a write, for one, restarts the radio, so it may still be on its way back.
+        if (!SerialPort.GetPortNames().Contains(port))
+        {
+            SetBusy(true, "Waiting for the radio to restart...");
+            if (!WaitForPortToReturn(port, TimeSpan.FromSeconds(60)))
+                throw new InvalidOperationException($"The radio isn't showing on {port}. Nothing was changed. Check that it's switched on and plugged in, then try again.");
+            Thread.Sleep(1500);
+        }
+
+        var radio = OpenRadio();
+        try
+        {
+            SetBusy(true, "Getting the backup ready...");
+            try
+            {
+                plans = OnePassRestore.Build(backup, sentBlocks.Select(b => b.Address), (address, length) => AnyToneD878CodeplugWriter.ReadRange(radio, address, length));
+            }
+            catch (InvalidOperationException ex)
+            {
+                radio.EndProgrammingSession();
+                auditLog.End("failed", $"Refused: {ex.Message}");
+                Log($"Restore not started, nothing was sent: {ex.Message}");
+                return (false, $"Restore not started, nothing was changed. {ex.Message}");
+            }
+
+        }
+        catch
+        {
+            radio.Dispose();
+            throw;
+        }
+
+        var left = SendPlansAndCheck(port, radio, OpenRadio, plans, auditLog, check =>
+            plans.Select(p => p.Verify((address, length) => AnyToneD878CodeplugWriter.ReadRange(check, address, length))).ToList());
+        if (left > 0)
+        {
+            auditLog.End("failed", $"{left} block(s) still wrong after repair.");
+            return (false, $"{left} part(s) of the radio's memory are still wrong after a repair attempt. Restore the same backup again, and please use Send Diagnostic Report.");
+        }
+        auditLog.End("success");
+        Log("Checked: the radio is back as it was before that write.");
+        return (true, "Restore complete and checked. The radio is back as it was before that write. Your codeplug in this app hasn't changed.");
+    }
+
+    /// <summary>Sends a restore, one programming session per plan, then checks it in a new session and
+    /// resends anything wrong. Returns how many blocks are still wrong. Takes over
+    /// <paramref name="radio"/>, which must have a programming session open.</summary>
+    private int SendPlansAndCheck(string port, AnyToneD878Transport radio, Func<AnyToneD878Transport> openRadio,
+        IReadOnlyList<AnyToneD878OnePassPlan> plans, WriteSessionAuditLog auditLog,
+        Func<AnyToneD878Transport, List<IReadOnlyList<OnePassMismatch>>> verify)
+    {
+        void WaitForRadio()
+        {
+            if (!WaitForPortToReturn(port, TimeSpan.FromSeconds(60), auditLog))
+                throw new InvalidOperationException("The radio didn't come back after restarting, so the restore hasn't been finished and checked. Switch the radio off and on, then restore the same backup again.");
+            Thread.Sleep(1500); // same settle time every other session in this app allows
+        }
+
+        try
+        {
+            auditLog.LogNote($"One-session restore plan: {plans.Count} session(s), {plans.Sum(p => p.Blocks.Count)} blocks, {plans.Sum(p => p.TotalBytes)} bytes.");
+            ForgetWhatIsOnTheRadio();
+            for (var i = 0; i < plans.Count; i++)
+            {
+                if (i > 0)
+                {
+                    WaitForRadio();
+                    radio = openRadio();
+                }
+                SetOverallProgress(i + 1, plans.Count + 1, "Putting the backup back");
+                plans[i].Send((address, data) => radio.WriteMemory(address, data), (block, sent, total) =>
+                {
+                    auditLog.LogRegion($"Block 0x{block.BlockAddress:x8}", block.Chunks[0].Address, block.Chunks.Count * 16, "restored");
+                    SetProgress(sent, total, $"Restoring... ({sent:N0}/{total:N0} bytes)");
+                });
+                radio.EndProgrammingSession();
+                radio.Dispose();
+                auditLog.LogNote(WriteSessionAuditLog.CommitConfirmedMessage);
+            }
+        }
+        finally
+        {
+            radio.Dispose();
+        }
+
+        Log("All sent. The radio is restarting, which is normal. It will be checked when it comes back.");
+        SetOverallProgress(plans.Count + 1, plans.Count + 1, "Checking everything");
+        var wrong = Check();
+        if (wrong.Sum(w => w.Count) > 0)
+        {
+            Log("Some parts didn't check out. Sending just those again...");
+            for (var i = 0; i < plans.Count; i++)
+                foreach (var repair in plans[i].RepairRegions(wrong[i]))
+                {
+                    SetBusy(true, $"Repairing {repair.Name}...");
+                    var ok = AnyToneD878CodeplugWriter.WriteRegionChunkedAndVerify(port, repair, repair.Data.Length, msg => auditLog.LogNote(msg));
+                    auditLog.LogNote($"Repair of {repair.Name}: {(ok ? "ok" : "FAILED")}");
+                }
+            wrong = Check();
+        }
+
+        return wrong.Sum(w => w.Count);
+
+        List<IReadOnlyList<OnePassMismatch>> Check()
+        {
+            WaitForRadio();
+            using var check = openRadio();
+            SetBusy(true, "Checking what was restored...");
+            var found = verify(check);
+            check.EndProgrammingSession();
+            foreach (var m in found.SelectMany(f => f))
+                auditLog.LogNote($"MISMATCH Block 0x{m.BlockAddress:x8}: {m.BytesDiffering:N0} bytes differ, first at 0x{m.FirstAddress:x8}.");
+            auditLog.LogNote($"Restore check: {found.Sum(f => f.Count)} mismatched block(s).");
+            return found;
+        }
+    }
+
     /// <summary>Writes an ENTIRE arbitrary full memory dump (from Backup Radio Memory, or any past
     /// diagnostics-folder dump) back to the radio - the actual counterpart Backup Radio Memory was
     /// missing (Restore Previous Codeplug only ever undoes one specific Write Codeplug session's
-    /// own automatic baseline, it can't consume a manual backup at all). Reuses the exact same
-    /// tiered writer machinery Write Codeplug/Restore Previous Codeplug already use (plain bundled
-    /// session, isolated-verified per-bank sessions for ChannelBank[]/TalkGroupList[], and the
-    /// three shared-block regions last in their required order) - just driven by "every region the
-    /// chosen dump captured" instead of "what one write session's audit log says it touched".</summary>
+    /// own automatic baseline, it can't consume a manual backup at all). Sends only the flash blocks
+    /// that differ from the radio, the same way Restore Previous Codeplug does (see OnePassRestore),
+    /// then reads the whole radio back. It used to write and check every region in its own session,
+    /// which took about 40 minutes.</summary>
     private async void OnRestoreRadioMemoryClicked(object sender, RoutedEventArgs e)
     {
         if (_operationInProgress) return;
@@ -1562,36 +1756,12 @@ public sealed partial class RadioPage : Page
             return;
         }
 
-        SetBusy(true, "Identifying radio...");
-        Log("Checking which radio is connected...");
-
-        (AnyToneD878Transport Radio, string DeviceId) identified;
-        try
+        if (_connectedDeviceId is not { } deviceId)
         {
-            identified = await Task.Run(() =>
-            {
-                var r = new AnyToneD878Transport(port);
-                r.Open();
-                r.StartProgrammingSession();
-                var id = r.ReadDeviceId();
-                return (r, id);
-            });
-        }
-        catch (Exception ex)
-        {
-            Log($"Error identifying device: {ex.Message}");
-            SetConnectionStatus(false, "Not connected.");
-            SetComplete(false, $"Could not identify device: {ex.Message}");
-            SetBusy(false);
+            SetComplete(false, "Press Test Connection first.");
             return;
         }
-
-        var radio = identified.Radio;
-        var deviceId = identified.DeviceId;
         var profile = RadioRiskCatalog.Lookup(deviceId);
-        LogDetail($"Device identifier: {deviceId} ({profile.ModelLabel}, {profile.Tier} risk).");
-        SetConnectionStatus(true, DescribeDevice(deviceId, port));
-        SetBusy(false);
 
         // Same hard block as Write Codeplug - restoring an arbitrary full dump onto an unvalidated
         // model is at least as risky (blind whole-region replacement, no per-field sanity checks at
@@ -1599,14 +1769,6 @@ public sealed partial class RadioPage : Page
         if (profile.Tier != RadioRiskTier.Validated)
         {
             Log($"Not restored: this app hasn't been proven safe on the {profile.ModelLabel} yet.");
-            try
-            {
-                await Task.Run(() => { radio.EndProgrammingSession(); radio.Close(); });
-            }
-            catch (Exception ex)
-            {
-                Log($"Error releasing radio: {ex.Message}");
-            }
             SetComplete(false, $"{profile.ModelLabel} isn't a hardware-verified model for Restore Radio Memory. Use \"Contribute a Memory Sample\" instead so this model can be properly validated first.");
             return;
         }
@@ -1645,19 +1807,8 @@ public sealed partial class RadioPage : Page
                 args.Cancel = true;
         };
 
-        if (await confirmDialog.ShowAsync() != ContentDialogResult.Primary)
-        {
-            Log("Restore cancelled. Nothing was changed.");
-            try
-            {
-                await Task.Run(() => { radio.EndProgrammingSession(); radio.Close(); });
-            }
-            catch (Exception ex)
-            {
-                Log($"Error releasing radio: {ex.Message}");
-            }
-            return;
-        }
+        if (await confirmDialog.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await OpenRadioAsync(port, deviceId) is not { } radio) return;
 
         SetRebootNoticeVisible(true);
 
@@ -1690,188 +1841,94 @@ public sealed partial class RadioPage : Page
                 Log(safetyFailed == 0 ? "Backup saved." : $"Backup saved, but {safetyFailed} part(s) of the radio couldn't be read.");
                 auditLog.LogNote($"Safety backup: {safetyResults.Count} regions, {safetyFailed} failed.");
 
-                var plainRegions = AnyToneD878CodeplugRestorer.PlainRegionsForFullRestore(dump);
-                Log("Restoring. The radio will restart several times, which is normal...");
+                var safety = DumpReader.Load(
+                    Path.Combine(sessionFolder, "pre_restore_backup.bin"),
+                    Path.Combine(sessionFolder, "pre_restore_backup.manifest.csv"));
+                IReadOnlyList<AnyToneD878OnePassPlan> plans;
+                SetBusy(true, "Comparing the backup with the radio...");
+                try
+                {
+                    var now = OnePassRestore.ReadFrom(safety, (address, length) => AnyToneD878CodeplugWriter.ReadRange(radio, address, length));
+                    foreach (var (name, _) in OnePassRestore.FindDifferences(dump, now)) auditLog.LogNote($"Differs before restore: {name}");
+                    plans = OnePassRestore.BuildForWholeBackup(dump, now);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    radio.EndProgrammingSession();
+                    auditLog.End("failed", $"Refused: {ex.Message}");
+                    Log($"Restore not started, nothing was sent: {ex.Message}");
+                    return (Success: false, Message: $"Restore not started, nothing was changed. {ex.Message}");
+                }
 
-                // Everything from here on manages its own port sessions from scratch (see
-                // RestorePlainRegions' remarks on why one big unverified commit isn't safe for a
-                // full restore) - the identify session that opened `radio` at the top of this
-                // method has no further use, so release it now rather than leaving it open and
-                // unused while a different session is doing the actual writing.
-                radio.Close();
+                if (plans.Count == 0)
+                {
+                    radio.EndProgrammingSession();
+                    auditLog.End("success");
+                    Log("The radio already matches that backup, so nothing was sent.");
+                    return (Success: true, Message: $"The radio already matches the backup you chose, so there was nothing to restore.");
+                }
+
+                Log(plans.Count == 1
+                    ? "Restoring. The radio will restart when it's done, which is normal..."
+                    : $"Restoring in {plans.Count} parts. The radio will restart after each one, which is normal...");
                 committed = true;
-
-                var restored = AnyToneD878CodeplugRestorer.RestorePlainRegions(port, dump, plainRegions, AnyToneD878CodeplugRestorer.PlainRegionMaxBytesPerSession, (region, index, total) =>
+                IReadOnlyList<string> stillDifferent = [];
+                var left = SendPlansAndCheck(port, radio, OpenSameRadio, plans, auditLog, check =>
                 {
-                    if (region.Skipped)
-                    {
-                        LogDetail($"  [{index}/{total}] {region.Name}: skipped - {region.SkipReason}");
-                        auditLog.LogRegion(region.Name, region.Address, region.Length, "skipped", region.SkipReason);
-                    }
-                    else
-                    {
-                        auditLog.LogRegion(region.Name, region.Address, region.Length, "written");
-                    }
-                    SetProgress(index, total, $"Restoring... [{index}/{total}] {region.Name}");
-                }, msg => LogDetail($"  {msg}"));
-
-                auditLog.LogNote(WriteSessionAuditLog.CommitConfirmedMessage);
-
-                var sharedBlockFailures = new List<string>();
-
-                var bankFailures = new List<string>();
-                foreach (var bankName in dump.RegionNames.Where(n => n.StartsWith("ChannelBank[", StringComparison.Ordinal)).OrderBy(n => n))
-                {
-                    if (!dump.RegionSucceeded(bankName))
-                    {
-                        LogDetail($"  Skipping {bankName} - not captured successfully in this dump.");
-                        continue;
-                    }
-                    SetBusy(true, $"Restoring and verifying {bankName}...");
-                    var region = new EncodedRegion(bankName, dump.GetRegionAddress(bankName), dump.GetRegion(bankName).ToArray());
-                    var verified = AnyToneD878CodeplugWriter.WriteRegionChunkedAndVerify(port, region, 20_000, msg =>
-                    {
-                        LogDetail($"  {msg}");
-                        auditLog.LogNote(msg);
-                    });
-                    if (verified)
-                        auditLog.LogRegion(bankName, region.Address, region.Data.Length, "written and verified");
-                    else
-                        bankFailures.Add($"{bankName} did not verify correctly.");
-                }
-
-                foreach (var bankName in dump.RegionNames.Where(n => n.StartsWith("TalkGroupList[", StringComparison.Ordinal)).OrderBy(n => n))
-                {
-                    if (!dump.RegionSucceeded(bankName))
-                    {
-                        LogDetail($"  Skipping {bankName} - not captured successfully in this dump.");
-                        continue;
-                    }
-                    SetBusy(true, $"Restoring and verifying {bankName}...");
-                    var region = new EncodedRegion(bankName, dump.GetRegionAddress(bankName), dump.GetRegion(bankName).ToArray());
-                    var verified = AnyToneD878CodeplugWriter.WriteRegionChunkedAndVerify(port, region, 200_000, msg =>
-                    {
-                        LogDetail($"  {msg}");
-                        auditLog.LogNote(msg);
-                    });
-                    if (verified)
-                        auditLog.LogRegion(bankName, region.Address, region.Data.Length, "written and verified");
-                    else
-                        bankFailures.Add($"{bankName} did not verify correctly.");
-                }
-
-                if (bankFailures.Count > 0)
-                    sharedBlockFailures.AddRange(bankFailures);
-
-                // Required order - ZoneChannelDefaults MUST be restored LAST, same reason as
-                // Write Codeplug/Restore Previous Codeplug (GeneralUsedBitmapsBlock is physically
-                // contiguous with it on the same flash die and disturbs it as a side effect if
-                // written afterward).
-                // GroupListsBlock is at a wholly different address (0x02980000) with no known
-                // adjacency to the other three - order relative to them doesn't matter, only that
-                // it gets its own isolated session like they do.
-                WriteSharedBlockAndCheck("GroupListsBlock", AnyToneD878CodeplugRestorer.DumpHasGroupListsBlockData(dump),
-                    r => AnyToneD878CodeplugRestorer.BuildRestoredGroupListsBlock(r, dump));
-                WriteSharedBlockAndCheck("RoamingBlock", AnyToneD878CodeplugRestorer.DumpHasRoamingBlockData(dump),
-                    r => AnyToneD878CodeplugRestorer.BuildRestoredRoamingBlock(r, dump));
-                WriteSharedBlockAndCheck("GeneralUsedBitmapsBlock", AnyToneD878CodeplugRestorer.DumpHasGeneralUsedBitmapsBlockData(dump),
-                    r => AnyToneD878CodeplugRestorer.BuildRestoredGeneralUsedBitmapsBlock(r, dump));
-                WriteSharedBlockAndCheck("ZoneChannelDefaults", AnyToneD878CodeplugRestorer.DumpHasZoneChannelDefaultsData(dump),
-                    r => AnyToneD878CodeplugRestorer.BuildRestoredZoneChannelDefaults(r, dump));
-
-                void WriteSharedBlockAndCheck(string label, bool needed, Func<AnyToneD878Transport, EncodedRegion> build)
-                {
-                    if (!needed) return;
-                    SetBusy(true, $"Restoring and verifying {label}...");
-                    var writeResult = AnyToneD878CodeplugWriter.WriteAndVerifySharedBlock(port, build, msg =>
-                    {
-                        LogDetail($"  [{label}] {msg}");
-                        auditLog.LogNote($"{label}: {msg}");
-                    });
-                    if (writeResult.Verified)
-                        auditLog.LogRegion(label, writeResult.Address, writeResult.Length, $"written and verified (attempt {writeResult.Attempts})");
-                    else
-                    {
-                        sharedBlockFailures.Add(writeResult.Error ?? $"{label} failed to verify.");
-                        auditLog.LogNote($"FAILED: {writeResult.Error}");
-                    }
-                }
-
-                Log("Everything has been sent. Waiting for the radio to restart...");
-                SetBusy(true, "Waiting for radio to re-enumerate...");
-
-                var verified2 = false;
-                DumpComparisonResult? comparison = null;
-                if (WaitForPortToReturn(port, TimeSpan.FromSeconds(45)))
-                {
-                    Log("The radio is back. Checking it...");
-                    using var afterRadio = new AnyToneD878Transport(port);
-                    afterRadio.Open();
-                    afterRadio.StartProgrammingSession();
-                    afterRadio.ReadDeviceId();
-                    var afterResults = AnyToneD878MemoryDumper.Dump(afterRadio,
+                    AnyToneD878MemoryDumper.Dump(check,
                         Path.Combine(sessionFolder, "post_restore.bin"),
                         Path.Combine(sessionFolder, "post_restore.manifest.csv"),
-                        (region, index, total, bytesDone, totalBytes) =>
-                        {
-                            SetProgress(bytesDone, totalBytes, $"Verifying... [{index}/{total}] {region.Name}");
-                            if (index % 40 == 0 || index == total) LogDetail($"  verify [{index}/{total}] {region.Name}");
-                        });
-                    afterRadio.EndProgrammingSession();
-                    var failed = afterResults.Count(r => !r.Succeeded);
-                    auditLog.LogNote($"Post-restore backup: {afterResults.Count} regions, {failed} failed.");
+                        (region, index, total, bytesDone, totalBytes) => SetProgress(bytesDone, totalBytes, $"Checking... [{index}/{total}] {region.Name}"));
+                    var after = OnePassRestore.ReadFrom(
+                        DumpReader.Load(Path.Combine(sessionFolder, "post_restore.bin"), Path.Combine(sessionFolder, "post_restore.manifest.csv")),
+                        (address, length) => AnyToneD878CodeplugWriter.ReadRange(check, address, length));
+                    stillDifferent = OnePassRestore.FindDifferences(dump, after).Select(d => d.Name).ToList();
+                    return plans.Select(p => p.Verify(after)).ToList();
+                });
 
-                    var afterDump = DumpReader.Load(
-                        Path.Combine(sessionFolder, "post_restore.bin"),
-                        Path.Combine(sessionFolder, "post_restore.manifest.csv"));
-                    comparison = DumpComparer.Compare(dump, afterDump);
-                    verified2 = comparison.AllMatch;
-
-                    if (verified2)
-                        Log("Checked: the radio matches the backup you chose.");
-                    else
-                    {
-                        Log($"WARNING: {comparison.MismatchedRegionNames.Count} part(s) of the radio don't match the backup you chose:");
-                        foreach (var name in comparison.MismatchedRegionNames) Log($"  MISMATCH: {name}");
-                    }
-                    auditLog.LogNote($"Post-restore verification: {comparison.RegionsCompared} compared, {comparison.MismatchedRegionNames.Count} mismatch(es).");
-                    SetConnectionStatus(true, DescribeDevice(deviceId, port));
-                }
-                else
+                foreach (var name in stillDifferent)
                 {
-                    Log("WARNING: the radio took too long to come back, so the restore hasn't been checked.");
-                    auditLog.LogNote("WARNING: radio did not re-enumerate within 45s after restore.");
-                    SetConnectionStatus(false, "Not connected - radio did not re-enumerate.");
+                    Log($"  MISMATCH: {name}");
+                    auditLog.LogNote($"Differs after restore: {name}");
                 }
-
-                if (sharedBlockFailures.Count > 0)
+                if (left > 0 || stillDifferent.Count > 0)
                 {
-                    Log("WARNING: some parts did not check out, even after trying again:");
-                    foreach (var f in sharedBlockFailures) Log($"  {f}");
-                    auditLog.End("failed", string.Join(" | ", sharedBlockFailures));
-                    return (Success: false,
-                        Message: $"Restore mostly completed but {sharedBlockFailures.Count} region(s) failed to verify - a pre-restore safety backup was taken (pre_restore_backup.bin in this session's diagnostics folder). Use Send Diagnostic Report to have this investigated.");
-                }
-
-                if (!verified2)
-                {
-                    var mismatchCount = comparison?.MismatchedRegionNames.Count ?? 0;
-                    auditLog.End("failed", $"{mismatchCount} region(s) differ from the chosen dump after restore.");
-                    return (Success: false,
-                        Message: mismatchCount > 0
-                            ? $"Restore completed but {mismatchCount} region(s) still differ from the chosen dump - do not assume the radio matches it. A pre-restore safety backup was taken if you need to back out. Use Send Diagnostic Report to have this investigated."
-                            : "Restore completed but could not be verified (radio didn't re-enumerate in time).");
+                    auditLog.End("failed", $"{left} block(s) wrong, {stillDifferent.Count} region(s) differ from the chosen dump after restore.");
+                    return (Success: false, Message: "Some of the radio's memory still doesn't match that backup, even after trying again. Restore the same backup again, and please use Send Diagnostic Report.");
                 }
 
                 auditLog.End("success");
-                return (Success: true, Message: $"Restore complete and verified: radio now matches {Path.GetFileName(binPath)}.");
+                Log("Checked: the radio matches the backup you chose.");
+                return (Success: true, Message: $"Restore complete and checked. The radio now matches the backup you chose. Your codeplug in this app hasn't changed.");
+
+                AnyToneD878Transport OpenSameRadio()
+                {
+                    var opened = new AnyToneD878Transport(port);
+                    try
+                    {
+                        opened.Open();
+                        opened.StartProgrammingSession();
+                        if (opened.ReadDeviceId() is var id && id != deviceId)
+                        {
+                            opened.EndProgrammingSession();
+                            throw new InvalidOperationException($"A different radio ({id}) is connected now, so the restore was stopped.");
+                        }
+                        SetConnectionStatus(true, DescribeDevice(deviceId, port));
+                        return opened;
+                    }
+                    catch
+                    {
+                        opened.Dispose();
+                        throw;
+                    }
+                }
             }
             catch (Exception ex)
             {
                 Log($"Error: {ex.Message}");
                 if (committed)
                 {
-                    Log("The restore was part way through when this went wrong. The radio was backed up first, as pre_restore_backup.bin in the diagnostics folder.");
+                    LogImportant("The restore was part way through when this went wrong. The radio was backed up first, as pre_restore_backup.bin in the diagnostics folder.");
                 }
                 else
                 {
@@ -1883,7 +1940,7 @@ public sealed partial class RadioPage : Page
                     // pre-restore safety backup is still the right thing to restore from.
                     LogDetail("Releasing the radio without committing...");
                     try { radio.Close(); }
-                    catch (Exception closeEx) { Log($"Error releasing radio: {closeEx.Message}"); }
+                    catch (Exception closeEx) { LogImportant($"Error releasing radio: {closeEx.Message}"); }
                 }
                 auditLog.End("failed", ex.Message);
                 return (Success: false, Message: ex.Message);
@@ -1904,6 +1961,29 @@ public sealed partial class RadioPage : Page
             return;
         }
 
+        if (_connectedDeviceId is not { } expectedDeviceId)
+        {
+            SetComplete(false, "Press Test Connection first.");
+            return;
+        }
+
+        var confirm = new ContentDialog
+        {
+            Title = "Backup Radio Memory",
+            Content = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                Text = "This saves a copy of the radio's memory on this computer. It only reads, so nothing on the radio changes. " +
+                       "It takes about half a minute, and the radio restarts when it finishes, which is normal.",
+            },
+            PrimaryButtonText = "Backup",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = this.XamlRoot,
+        };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await OpenRadioAsync(port, expectedDeviceId) is not { } radio) return;
+
         SetBusy(true, "Backing up radio memory...");
 
         var result = await Task.Run(() =>
@@ -1915,13 +1995,7 @@ public sealed partial class RadioPage : Page
                 var binPath = Path.Combine(AppPaths.DumpsDirectory, $"d878uv_{stamp}.bin");
                 var manifestPath = Path.Combine(AppPaths.DumpsDirectory, $"d878uv_{stamp}.manifest.csv");
 
-                using var radio = new AnyToneD878Transport(port);
-                LogDetail($"Opening {port}...");
-                radio.Open();
-                radio.StartProgrammingSession();
-                var deviceId = radio.ReadDeviceId();
-                LogDetail($"Device identifier: {deviceId}");
-                SetConnectionStatus(true, DescribeDevice(deviceId, port));
+                using var session = radio;
 
                 var results = AnyToneD878MemoryDumper.Dump(radio, binPath, manifestPath, (region, index, total, bytesDone, totalBytes) =>
                 {
@@ -1971,63 +2045,15 @@ public sealed partial class RadioPage : Page
             return;
         }
 
-        SetBusy(true, "Identifying radio...");
-        Log("Checking which radio is connected...");
-
-        // One continuous session now covers identify through the read, instead of two separate
-        // sessions (identify-only, then a fresh one for the actual dump) - same fix already applied
-        // to Write Codeplug (see its remarks). Ending a session, on its own, costs a real
-        // reboot/re-enumerate, so the old shape here meant every Read Codeplug cost an extra,
-        // completely unnecessary reboot just to check the risk tier before deciding to read at all -
-        // on top of whatever Auto-Detect/Test Connection had already cost identifying the radio in
-        // the first place.
-        (AnyToneD878Transport Radio, string DeviceId) identified;
-        try
+        if (_connectedDeviceId is not { } deviceId)
         {
-            identified = await Task.Run(() =>
-            {
-                var r = new AnyToneD878Transport(port);
-                r.Open();
-                r.StartProgrammingSession();
-                var id = r.ReadDeviceId();
-                return (r, id);
-            });
-        }
-        catch (Exception ex)
-        {
-            Log($"Error identifying device: {ex.Message}");
-            SetConnectionStatus(false, "Not connected.");
-            SetComplete(false, $"Could not identify device: {ex.Message}");
-            SetBusy(false);
+            SetComplete(false, "Press Test Connection first.");
             return;
         }
-
-        var radio = identified.Radio;
-        var deviceId = identified.DeviceId;
         var profile = RadioRiskCatalog.Lookup(deviceId);
-        SetConnectionStatus(true, DescribeDevice(deviceId, port));
-        SetBusy(false);
-
-        async Task ReleaseSessionAsync()
-        {
-            try
-            {
-                await Task.Run(() =>
-                {
-                    radio.EndProgrammingSession();
-                    radio.Close();
-                });
-            }
-            catch (Exception ex)
-            {
-                Log($"Error releasing radio (it may still show 'PC Write' until power-cycled): {ex.Message}");
-            }
-        }
-
         if (profile.Tier != RadioRiskTier.Validated)
         {
             Log($"Not read: this app hasn't been proven on the {profile.ModelLabel} yet.");
-            await ReleaseSessionAsync();
             SetComplete(false, $"{profile.ModelLabel} isn't a hardware-verified model for Read Codeplug - decoding it could silently import wrong data. Use \"Contribute a Memory Sample\" instead, which only reads and never decodes.");
             return;
         }
@@ -2044,12 +2070,8 @@ public sealed partial class RadioPage : Page
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = this.XamlRoot,
         };
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary)
-        {
-            Log("Read cancelled.");
-            await ReleaseSessionAsync();
-            return;
-        }
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        if (await OpenRadioAsync(port, deviceId) is not { } radio) return;
 
         SetBusy(true, "Reading radio memory...");
         Log("Reading the radio. This takes about half a minute...");
@@ -2107,8 +2129,41 @@ public sealed partial class RadioPage : Page
             await WatchRadioSettleAsync(port, "after the read");
     }
 
+    private CallsignArea SelectedCallsignArea =>
+        (CallsignAreaComboBox.SelectedItem as ComboBoxItem)?.Tag is string tag && Enum.TryParse<CallsignArea>(tag, out var area)
+            ? area : CallsignArea.Worldwide;
+
+    private static string AreaDescription(CallsignArea area) => area switch
+    {
+        CallsignArea.UkAndIreland => "the callsigns for the UK and Ireland",
+        CallsignArea.Europe => "the callsigns for Europe",
+        _ => "the worldwide list of callsigns",
+    };
+
+    private static string AreaDuration(CallsignArea area) => area switch
+    {
+        CallsignArea.UkAndIreland => "about a minute",
+        CallsignArea.Europe => "about 4 minutes",
+        _ => "about 10 minutes",
+    };
+
+    private void SelectSavedCallsignArea()
+    {
+        var saved = "";
+        try { if (File.Exists(AppPaths.CallsignAreaPath)) saved = File.ReadAllText(AppPaths.CallsignAreaPath).Trim(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        var items = CallsignAreaComboBox.Items.OfType<ComboBoxItem>().ToList();
+        CallsignAreaComboBox.SelectedItem = items.FirstOrDefault(i => (string)i.Tag == saved) ?? items[0];
+    }
+
+    private void OnCallsignAreaChanged(object sender, SelectionChangedEventArgs e)
+    {
+        try { File.WriteAllText(AppPaths.CallsignAreaPath, SelectedCallsignArea.ToString()); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     /// <summary>Writes the talkgroup list plus the bulk individual-callsign database (radioid.net,
-    /// ~309k rows) - deliberately separate from Write Codeplug (see AnyToneD878CodeplugEncoder's
+    /// ~309k rows, or just the chosen <see cref="CallsignArea"/>) - deliberately separate from Write Codeplug (see AnyToneD878CodeplugEncoder's
     /// remarks on includeTalkGroups): both change rarely and take real time/bytes to upload, so
     /// bundling them into every small channel edit was the actual problem being solved here. The
     /// callsign database region was read-verified empty on real hardware before this was built -
@@ -2125,74 +2180,36 @@ public sealed partial class RadioPage : Page
             return;
         }
 
-        SetBusy(true, "Identifying radio...");
-        Log("Checking which radio is connected...");
-
-        string deviceId;
-        try
+        if (_connectedDeviceId is not { } deviceId)
         {
-            deviceId = await Task.Run(() =>
-            {
-                using var radio = new AnyToneD878Transport(port);
-                radio.Open();
-                try
-                {
-                    radio.StartProgrammingSession();
-                    var id = radio.ReadDeviceId();
-                    radio.EndProgrammingSession();
-                    return id;
-                }
-                finally
-                {
-                    radio.Close();
-                }
-            });
-        }
-        catch (Exception ex)
-        {
-            Log($"Error identifying device: {ex.Message}");
-            SetConnectionStatus(false, "Not connected.");
-            SetComplete(false, $"Could not identify device: {ex.Message}");
-            SetBusy(false);
+            SetComplete(false, "Press Test Connection first.");
             return;
         }
-
         var profile = RadioRiskCatalog.Lookup(deviceId);
-        SetConnectionStatus(true, DescribeDevice(deviceId, port));
-        SetBusy(false);
-
-        var settleTask = WatchRadioSettleAsync(port, "after being detected");
 
         // Same rule as Write Codeplug: these tables aren't at the same addresses on every model.
         if (profile.Tier != RadioRiskTier.Validated)
         {
-            await settleTask;
             Log($"Not written: this app hasn't been proven safe on the {profile.ModelLabel} yet.");
             SetComplete(false, $"Sync Reference Data isn't available for the {profile.ModelLabel}, because it hasn't been tested on one. Nothing was changed.");
             return;
         }
 
+        var area = SelectedCallsignArea;
         var confirm = new ContentDialog
         {
             Title = $"{Glyphs.IconAlert}  Sync Reference Data",
-            Content = "This writes your talkgroup list and the full radioid.net individual-" +
-                      "callsign database to the radio - likely tens of megabytes and several " +
-                      "minutes, far more than a normal Write Codeplug. There's no automatic " +
-                      "backup for the callsign database region beforehand, the way there is for " +
-                      "a codeplug write. Only run this with the radio staying connected and " +
-                      "powered for the whole duration.",
+            Content = $"This writes your talkgroup list and {AreaDescription(area)} to the radio. It " +
+                      $"takes {AreaDuration(area)}, and replaces the callsign list already on the radio. " +
+                      "There's no backup of that list first, but you can always send it again. " +
+                      "Keep the radio connected and switched on until it finishes.",
             PrimaryButtonText = "Sync",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = this.XamlRoot,
         };
-        if (await confirm.ShowAsync() != ContentDialogResult.Primary)
-        {
-            Log("Sync cancelled.");
-            return;
-        }
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
 
-        await settleTask;
         SetRebootNoticeVisible(true);
 
         var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
@@ -2205,11 +2222,11 @@ public sealed partial class RadioPage : Page
         SetBusy(true, "Preparing reference data...");
         LogDetail("Encoding talkgroup list...");
 
-        List<EncodedRegion> regions;
+        ReferenceDataPlan plan;
         (long Count, long Hash) fingerprint;
         try
         {
-            regions = await Task.Run(async () =>
+            plan = await Task.Run(async () =>
             {
                 var warnings = new List<string>();
                 using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
@@ -2228,6 +2245,7 @@ public sealed partial class RadioPage : Page
                 SetBusy(true, "Encoding callsign database...");
                 var users = RadioIdLookup.ReadAll(AppPaths.RadioIdCachePath);
                 var callsignDbUsers = users
+                    .Where(u => ReferenceDataPlan.IsInArea(u.DmrId, area))
                     .Select(u => new CallsignDbUser(u.DmrId, u.Callsign, u.Name, u.City, u.State, u.Country))
                     .ToList();
                 var callsignDbRegions = CallsignDbEncoder.Build(callsignDbUsers, warnings);
@@ -2235,8 +2253,7 @@ public sealed partial class RadioPage : Page
 
                 foreach (var warning in warnings) LogWarning(warning);
 
-                var allRegions = talkGroupRegions.Concat(callsignDbRegions).ToList();
-                return allRegions;
+                return ReferenceDataPlan.Build(talkGroupRegions, callsignDbRegions);
             });
             using var fingerprintDb = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
             fingerprint = AnyToneD878CodeplugEncoder.GetContactIndexFingerprint(fingerprintDb);
@@ -2250,21 +2267,15 @@ public sealed partial class RadioPage : Page
             return;
         }
 
-        var totalBytes = regions.Sum(r => (long)r.Data.Length);
-        LogDetail($"{regions.Count} regions, {totalBytes:N0} bytes to {port}.");
+        var totalBytes = plan.TotalBytes;
+        if (await OpenRadioAsync(port, deviceId) is not { } radio)
+        {
+            SetRebootNoticeVisible(false);
+            return;
+        }
+        LogDetail($"{plan.Regions.Count} regions, {totalBytes:N0} bytes to {port}.");
         Log("Sending to the radio...");
         SetBusy(true, "Writing reference data...");
-
-        // TalkGroupList[N] bank regions (see AnyToneD878CodeplugEncoder's remarks on bank-based
-        // addressing - real hardware corruption 2026-07-19 traced to treating this list as one
-        // flat array) each get their own committed session and read-back verification, rather than
-        // being bundled with everything else. The other talkgroup regions (small, a few tens of KB)
-        // and the Callsign Database regions (already real-hardware-validated as one bundled write)
-        // keep the existing bundled-session path.
-        var talkGroupBankRegions = regions.Where(r => r.Name.StartsWith("TalkGroupList[")).OrderBy(r => r.Name).ToList();
-        var bundledRegions = regions.Where(r => !r.Name.StartsWith("TalkGroupList[")).ToList();
-        var totalSessions = 1 + talkGroupBankRegions.Count;
-        var sessionStep = 0;
 
         var result = await Task.Run(() =>
         {
@@ -2273,16 +2284,12 @@ public sealed partial class RadioPage : Page
             var committed = false;
             try
             {
-                using (var radio = new AnyToneD878Transport(port))
+                using (radio)
                 {
-                    radio.Open();
-                    radio.StartProgrammingSession();
-                    radio.ReadDeviceId();
-
-                    sessionStep++;
-                    SetOverallProgress(sessionStep, totalSessions, "Writing talkgroups and callsign database");
+                    SetOverallProgress(1, 2, "Writing talkgroups and callsigns");
+                    auditLog.LogNote($"Callsign area: {area}. {plan.Regions.Count} regions, {totalBytes} bytes in one session.");
                     var started = DateTime.Now;
-                    AnyToneD878CodeplugWriter.WriteSafeRegions(radio, bundledRegions, (region, index, total, written, totalW) =>
+                    AnyToneD878CodeplugWriter.WriteSafeRegions(radio, plan.Regions, (region, index, total, written, totalW) =>
                     {
                         var elapsed = DateTime.Now - started;
                         if (index % 10 == 0 || index == total)
@@ -2297,41 +2304,54 @@ public sealed partial class RadioPage : Page
                 committed = true;
                 auditLog.LogNote(WriteSessionAuditLog.CommitConfirmedMessage);
 
-                var bankFailures = new List<string>();
-                foreach (var bankRegion in talkGroupBankRegions)
+                Log("All sent. The radio is restarting, which is normal. It will be checked when it comes back.");
+                SetBusy(true, "Waiting for the radio to restart...");
+                SetOverallProgress(2, 2, "Checking what was written");
+                var wrong = CheckRadio();
+                if (wrong.Count is > 0 and <= 5)
                 {
-                    sessionStep++;
-                    SetBusy(true, $"Writing and verifying {bankRegion.Name}...");
-                    SetOverallProgress(sessionStep, totalSessions, $"Writing {bankRegion.Name}");
-                    const int maxBytesPerSession = 200_000; // each bank is at most 100,000 bytes - one chunk per bank
-                    var verified = AnyToneD878CodeplugWriter.WriteRegionChunkedAndVerify(port, bankRegion, maxBytesPerSession, msg =>
-                    {
-                        LogDetail($"  {msg}");
-                        auditLog.LogNote(msg);
-                    });
-                    if (verified)
-                        auditLog.LogRegion(bankRegion.Name, bankRegion.Address, bankRegion.Data.Length, "written and verified");
-                    else
-                        bankFailures.Add(bankRegion.Name);
+                    Log("Some parts didn't check out. Sending just those again...");
+                    foreach (var region in wrong)
+                        AnyToneD878CodeplugWriter.WriteRegionChunkedAndVerify(port, region, 200_000, msg =>
+                        {
+                            LogDetail($"  {msg}");
+                            auditLog.LogNote(msg);
+                        });
+                    wrong = CheckRadio();
                 }
-
-                if (bankFailures.Count > 0)
+                if (wrong.Count > 0)
                 {
-                    var message = $"{bankFailures.Count} talkgroup bank(s) did not verify correctly: {string.Join(", ", bankFailures)}.";
-                    auditLog.End("failed", message);
-                    return (Success: false, Message: message);
+                    auditLog.End("failed", $"{wrong.Count} region(s) wrong: {string.Join(", ", wrong.Take(20).Select(r => r.Name))}");
+                    return (Success: false, Message: $"{wrong.Count} part(s) didn't read back correctly. Please run Sync Reference Data again, and use Send Diagnostic Report if it keeps happening.");
                 }
 
                 auditLog.End("success");
-                return (Success: true, Message: $"Sync complete - {regions.Count} regions, {totalBytes:N0} bytes.");
+                return (Success: true, Message: $"Sync complete and checked - {totalBytes:N0} bytes.");
             }
             catch (Exception ex)
             {
                 Log($"Error: {ex.Message}");
                 if (committed)
-                    Log("The radio had already been written to before this error.");
+                    LogImportant("The radio had already been written to before this error.");
                 auditLog.End("failed", ex.Message);
                 return (Success: false, Message: ex.Message);
+            }
+
+            IReadOnlyList<EncodedRegion> CheckRadio()
+            {
+                if (!WaitForPortToReturn(port, TimeSpan.FromSeconds(60)))
+                    throw new InvalidOperationException("The radio didn't come back after restarting, so the sync hasn't been checked.");
+                Thread.Sleep(1500); // same settle time every other session in this app allows
+                using var check = new AnyToneD878Transport(port);
+                check.Open();
+                check.StartProgrammingSession();
+                check.ReadDeviceId();
+                SetBusy(true, "Checking what was written...");
+                var found = plan.Verify((address, length) => AnyToneD878CodeplugWriter.ReadRange(check, address, length),
+                    (done, total) => SetProgress(done, total, $"Checking... ({done}/{total})"));
+                check.EndProgrammingSession();
+                auditLog.LogNote($"Sync check: {found.Count} region(s) wrong{(found.Count > 0 ? ": " + string.Join(", ", found.Take(20).Select(r => r.Name)) : "")}.");
+                return found;
             }
         });
 
@@ -2365,46 +2385,12 @@ public sealed partial class RadioPage : Page
             return;
         }
 
-        SetBusy(true, "Identifying radio...");
-        Log("Checking which radio is connected...");
-
-        string deviceId;
-        try
+        if (_connectedDeviceId is not { } deviceId)
         {
-            deviceId = await Task.Run(() =>
-            {
-                using var radio = new AnyToneD878Transport(port);
-                radio.Open();
-                try
-                {
-                    radio.StartProgrammingSession();
-                    var id = radio.ReadDeviceId();
-                    radio.EndProgrammingSession();
-                    return id;
-                }
-                finally
-                {
-                    radio.Close();
-                }
-            });
-        }
-        catch (Exception ex)
-        {
-            Log($"Error identifying device: {ex.Message}");
-            SetConnectionStatus(false, "Not connected.");
-            SetComplete(false, $"Could not identify device: {ex.Message}");
-            SetBusy(false);
+            SetComplete(false, "Press Test Connection first.");
             return;
         }
-
         var profile = RadioRiskCatalog.Lookup(deviceId);
-        SetConnectionStatus(true, DescribeDevice(deviceId, port));
-        SetBusy(false);
-
-        // Same fix as Write Codeplug: the identify session above already ended, so the radio is
-        // mid re-enumerate right now - start waiting for it in the background while the confirm
-        // dialog is up, rather than reopening the port with no wait right after it closes.
-        var settleTask = WatchRadioSettleAsync(port, "after being detected");
 
         var notesBox = new TextBox
         {
@@ -2439,8 +2425,7 @@ public sealed partial class RadioPage : Page
             XamlRoot = this.XamlRoot,
         };
         if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
-
-        await settleTask;
+        if (await OpenRadioAsync(port, deviceId) is not { } radio) return;
 
         var stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
         var safeDeviceId = string.Join("_", deviceId.Split(Path.GetInvalidFileNameChars()));
@@ -2455,10 +2440,7 @@ public sealed partial class RadioPage : Page
         {
             try
             {
-                using var radio = new AnyToneD878Transport(port);
-                radio.Open();
-                radio.StartProgrammingSession();
-                radio.ReadDeviceId();
+                using var session = radio;
                 var results = AnyToneD878MemoryDumper.Dump(radio,
                     Path.Combine(sessionFolder, "sample.bin"), Path.Combine(sessionFolder, "sample.manifest.csv"),
                     (region, index, total, bytesDone, totalBytes) =>

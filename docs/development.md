@@ -74,9 +74,10 @@ Everything is sent in one session, then read back and compared (`AnyToneD878OneP
 that doesn't match is sent again on its own. If that fails, the app offers the older method, which
 writes and checks one section at a time.
 
-Restore Radio Memory, which writes back a whole dump, is the least proven part. It corrupted a radio
-three times in July 2026, each time through writing a shared flash erase block outside its
-read-modify-write step. Those causes are fixed, but there are no automated tests for it.
+Both restores work the same way (`OnePassRestore`): only the flash blocks that differ from the backup
+are sent, in one session where they fit, and then checked. The radio's call-routing table isn't in the
+backups, so it is rebuilt from the backup's talkgroup list. Try changes without a radio first, using the
+CLI's `simulate-fast-write`, `simulate-restore`, `simulate-restore-memory` and `simulate-sync`.
 
 GPS Mode, APRS Sending Text and GPS Template Text are saved but not written to the radio, because
 their addresses haven't been confirmed.

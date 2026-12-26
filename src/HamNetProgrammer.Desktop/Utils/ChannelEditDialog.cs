@@ -149,14 +149,35 @@ public static class ChannelEditDialog
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
 
+        var problemText = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed,
+            Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0xe0, 0x92, 0x4a)),
+        };
+        var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(problemText);
+        content.Children.Add(scrollViewer);
+
         var dialog = new ContentDialog
         {
             Title = "Edit Channel",
-            Content = scrollViewer,
+            Content = content,
             PrimaryButtonText = "Save",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = xamlRoot,
+        };
+
+        // Keep the window open and say what's wrong, rather than closing with nothing saved.
+        dialog.PrimaryButtonClick += (sender, args) =>
+        {
+            var problem = contactPicker.Problem()
+                ?? (int.TryParse(channelNumberBox.Text, out _) && double.TryParse(rxMhzBox.Text, out _) && double.TryParse(txMhzBox.Text, out _) ? null : "Check the channel number and both frequencies. They must be numbers, such as 433.45.");
+            if (problem is null) return;
+            args.Cancel = true;
+            problemText.Text = problem;
+            problemText.Visibility = Visibility.Visible;
         };
 
         var result = await dialog.ShowAsync();

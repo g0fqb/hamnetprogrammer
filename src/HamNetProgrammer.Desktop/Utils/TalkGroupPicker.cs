@@ -33,6 +33,10 @@ public static class TalkGroupPicker
     {
         public required FrameworkElement Container { get; init; }
         public required Func<SqliteConnection, long?> GetOrCreateId { get; init; }
+
+        /// <summary>What's wrong with the text in the box, in words for the user, or null if it can be
+        /// saved. Check before <see cref="GetOrCreateId"/>.</summary>
+        public required Func<string?> Problem { get; init; }
     }
 
     // Matches a leading "TG12345" in typed text so a new talkgroup's real DMR ID can be captured
@@ -40,6 +44,9 @@ public static class TalkGroupPicker
     private static readonly Regex TalkGroupIdPattern = new(@"^TG(\d+)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex TypedNumberPattern = new(@"^(?:TG)?\s*(\d+)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    // DMR numbers are 24 bits, and the very top one is All Call.
+    private const int MaxTalkGroupNumber = 16777214;
 
     private sealed record ContactRow(long Id, string Name, long? DmrId, string Network);
 
@@ -149,7 +156,7 @@ public static class TalkGroupPicker
             if (OnlyZoneNetwork())
             {
                 var matches = networkOptions
-                    .Where(o => string.IsNullOrEmpty(query) || o.Display.Contains(query, StringComparison.OrdinalIgnoreCase));
+                    .Where(o => string.IsNullOrEmpty(query) || Matches(o.Display, query));
                 box.ItemsSource = (string.IsNullOrEmpty(query) ? matches.Prepend(options[0]) : matches).Take(40).ToList();
                 return;
             }
@@ -159,7 +166,7 @@ public static class TalkGroupPicker
             localMatches.AddRange(rows
                 .Where(r => PassesNetworkFilter(r.Network))
                 .Select(ToOption)
-                .Where(o => string.IsNullOrEmpty(query) || o.Display.Contains(query, StringComparison.OrdinalIgnoreCase)));
+                .Where(o => string.IsNullOrEmpty(query) || Matches(o.Display, query)));
             box.ItemsSource = localMatches.Take(30).ToList();
 
             if (query.Length < 2) return;
@@ -172,7 +179,7 @@ public static class TalkGroupPicker
             var remoteMatches = networkData
                 .Where(t => !localDmrIdsByNetwork.Contains((t.DmrId, t.Network)))
                 .Where(t => PassesNetworkFilter(t.Network))
-                .Where(t => t.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || t.DmrId.ToString().Contains(query))
+                .Where(t => Matches(t.Name, query) || t.DmrId.ToString().Contains(query))
                 .Take(30)
                 .Select(ToPendingOption);
 
@@ -210,9 +217,27 @@ public static class TalkGroupPicker
         container.Children.Add(networkFilter);
         container.Children.Add(box);
 
+        // A number typed on its own means that talkgroup, so use the one already here if there is one.
+        ContactRow? LocalByNumber(string typed) =>
+            TypedNumberPattern.Match(typed) is { Success: true } m && long.TryParse(m.Groups[1].Value, out var number)
+                ? rows.FirstOrDefault(r => r.DmrId == number) : null;
+
         return new Picker
         {
             Container = container,
+            Problem = () =>
+            {
+                var typed = box.Text.Trim();
+                if (typed.Length == 0
+                    || string.Equals(typed, selected.Display, StringComparison.OrdinalIgnoreCase)
+                    || options.Concat(networkOptions).Any(o => string.Equals(o.Display, typed, StringComparison.OrdinalIgnoreCase))
+                    || rows.Any(r => r.Name == typed)) return null;
+                var number = TypedNumberPattern.Match(typed) is { Success: true } bare ? bare : TalkGroupIdPattern.Match(typed);
+                if (!number.Success)
+                    return $"There's no talkgroup called \"{typed}\". Pick one from the list, or type its number.";
+                return long.TryParse(number.Groups[1].Value, out var id) && id is > 0 and <= MaxTalkGroupNumber
+                    ? null : $"{number.Groups[1].Value} isn't a valid talkgroup number.";
+            },
             GetOrCreateId = liveDb =>
             {
                 var typed = box.Text.Trim();
@@ -236,6 +261,8 @@ public static class TalkGroupPicker
                 var exact = options.FirstOrDefault(o => string.Equals(o.Display, typed, StringComparison.OrdinalIgnoreCase));
                 if (exact is not null) return exact.Id;
 
+                if (LocalByNumber(typed) is { } byNumber) return byNumber.Id;
+
                 using var selectCmd = liveDb.CreateCommand();
                 selectCmd.CommandText = "SELECT Id FROM Contacts WHERE Name = $name AND CallType = 'Group';";
                 selectCmd.Parameters.Add(new SqliteParameter("$name", typed));
@@ -257,6 +284,10 @@ public static class TalkGroupPicker
             },
         };
     }
+
+    // Spaces are ignored, so "chat4" finds "Chat 4".
+    private static bool Matches(string text, string query) =>
+        text.Replace(" ", "").Contains(query.Replace(" ", ""), StringComparison.OrdinalIgnoreCase);
 
     private static string FormatDisplay(string name, long? dmrId, string network) =>
         dmrId is { } id && !name.Contains($"TG{id}", StringComparison.OrdinalIgnoreCase)

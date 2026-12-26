@@ -81,7 +81,15 @@ public sealed class WriteSessionAuditLog : IDisposable
     /// evaluate true and the shared-block restore path never actually ran - found and fixed
     /// 2026-07-22 while auditing restore coverage after the ChannelBank[] rename hit the same
     /// class of bug.</summary>
-    public static IReadOnlyList<(string Name, uint Address, int Length)> ReadWrittenRegions(string logPath)
+    public static IReadOnlyList<(string Name, uint Address, int Length)> ReadWrittenRegions(string logPath) => ReadRegions(logPath, "written");
+
+    /// <summary>The status a one-session write gives each flash block it sends.</summary>
+    public const string SentStatus = "sent";
+
+    /// <summary>The flash blocks a one-session write sent - see OnePassRestore.</summary>
+    public static IReadOnlyList<(string Name, uint Address, int Length)> ReadSentBlocks(string logPath) => ReadRegions(logPath, SentStatus);
+
+    private static List<(string Name, uint Address, int Length)> ReadRegions(string logPath, string statusPrefix)
     {
         var results = new List<(string, uint, int)>();
         foreach (var line in File.ReadLines(logPath))
@@ -91,7 +99,7 @@ public sealed class WriteSessionAuditLog : IDisposable
             var root = doc.RootElement;
             if (!root.TryGetProperty("evt", out var evt) || evt.GetString() != "region") continue;
             if (!root.TryGetProperty("status", out var status) ||
-                !(status.GetString() ?? "").StartsWith("written", StringComparison.Ordinal)) continue;
+                !(status.GetString() ?? "").StartsWith(statusPrefix, StringComparison.Ordinal)) continue;
 
             var name = root.GetProperty("name").GetString()!;
             var address = Convert.ToUInt32(root.GetProperty("address").GetString(), 16);

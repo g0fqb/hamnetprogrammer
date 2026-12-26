@@ -298,10 +298,49 @@ public sealed partial class ZonesPage : Page
     {
         if (SelectedZoneName is not { } zoneName) return;
 
+        ZoneRemovalPlan plan;
+        try
+        {
+            using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            plan = ZoneRemoval.Plan(db, GetZoneId(db, zoneName));
+        }
+        catch (Exception ex)
+        {
+            SummaryText.Text = $"Could not check what the zone uses: {ex.Message}";
+            return;
+        }
+
+        static string Many(int count, string one) => count == 1 ? $"1 {one}" : $"{count} {one}s";
+        var going = new List<string>();
+        if (plan.Channels.Count > 0) going.Add(Many(plan.Channels.Count, "channel"));
+        if (plan.ScanLists.Count > 0) going.Add(Many(plan.ScanLists.Count, "scan list"));
+        if (plan.GroupLists.Count > 0) going.Add(Many(plan.GroupLists.Count, "receive group list"));
+        if (plan.RoamingZones.Count > 0) going.Add(Many(plan.RoamingZones.Count, "roaming list") + " left empty");
+        var entries = plan.RoamingEntries + plan.OtherScanListEntries;
+        var details = $"This deletes {string.Join(", ", going)}"
+            + (entries > 0 ? $", and {(entries == 1 ? "1 entry" : $"{entries} entries")} for those channels in roaming lists and other scan lists" : "")
+            + ". Your talkgroups and contacts stay. A copy of your codeplug is saved first.";
+        if (plan.Kept.Count > 0)
+            details += $"\n\nStaying, because something else uses them: {string.Join(", ", plan.Kept.Take(8))}"
+                + (plan.Kept.Count > 8 ? $" and {plan.Kept.Count - 8} more" : "") + ".";
+
+        var alsoBox = new CheckBox { Content = "Also delete its channels and lists", IsEnabled = plan.Channels.Count > 0 };
+        var detailsText = new TextBlock { Text = details, FontSize = 12, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        alsoBox.Checked += (_, _) => detailsText.Visibility = Visibility.Visible;
+        alsoBox.Unchecked += (_, _) => detailsText.Visibility = Visibility.Collapsed;
+        var content = new StackPanel { Spacing = 10, MaxWidth = 460 };
+        content.Children.Add(new TextBlock
+        {
+            Text = $"Delete the zone '{zoneName}'? Its channels and lists stay in your codeplug, and are still sent to the radio, unless you tick the box.",
+            TextWrapping = TextWrapping.Wrap,
+        });
+        content.Children.Add(alsoBox);
+        content.Children.Add(detailsText);
+
         var dialog = new ContentDialog
         {
             Title = "Delete Zone",
-            Content = $"Delete zone '{zoneName}' and its channel membership? Channels themselves are not deleted.",
+            Content = new ScrollViewer { Content = content },
             PrimaryButtonText = "Delete",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Close,
@@ -312,6 +351,20 @@ public sealed partial class ZonesPage : Page
         try
         {
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            if (alsoBox.IsChecked == true)
+            {
+                var copyPath = Path.Combine(Path.GetDirectoryName(AppPaths.CodeplugDbPath)!, $"codeplug_before_zone_delete_{DateTime.Now:yyyyMMdd_HHmmss}.db");
+                using (var copy = new SqliteConnection($"Data Source={copyPath};Pooling=False"))
+                {
+                    copy.Open();
+                    db.BackupDatabase(copy);
+                }
+                ZoneRemoval.Apply(db, plan);
+                LoadZones();
+                SummaryText.Text = $"Deleted '{zoneName}' with {string.Join(", ", going)}. The codeplug as it was is saved as {Path.GetFileName(copyPath)}. " + SummaryText.Text;
+                return;
+            }
+
             using var cmd = db.CreateCommand();
             cmd.CommandText = "DELETE FROM Zones WHERE Name = $name;";
             cmd.Parameters.Add(new SqliteParameter("$name", zoneName));
@@ -371,6 +424,7 @@ public sealed partial class ZonesPage : Page
             // the confirmation below if this ran the other way around.
             LoadZones(zoneName);
             LoadChannels("Created new channel.");
+            await MatchOtherZonesAsync(db, zoneId, zoneName, NewestChannelId(db, zoneId));
         }
     }
 
@@ -393,6 +447,7 @@ public sealed partial class ZonesPage : Page
                 var copyName = ZoneChannelFit.CopyIntoZone(db, zoneId, picked.ChannelId);
                 LoadZones(zoneName);
                 LoadChannels($"Added '{copyName}', copied from '{picked.Name}'.");
+                await MatchOtherZonesAsync(db, zoneId, zoneName, NewestChannelId(db, zoneId));
                 return;
             }
 
@@ -406,11 +461,57 @@ public sealed partial class ZonesPage : Page
             insertCmd.ExecuteNonQuery();
 
             LoadChannels($"Added '{picked.Name}'.");
+            await MatchOtherZonesAsync(db, zoneId, zoneName, picked.ChannelId);
         }
         catch (Exception ex)
         {
             SummaryText.Text = $"Could not add channel: {ex.Message}";
         }
+    }
+
+    private async void OnMatchZonesClicked(object sender, RoutedEventArgs e)
+    {
+        if (SelectedZoneName is not { } zoneName) return;
+
+        try
+        {
+            using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            await MatchOtherZonesAsync(db, GetZoneId(db, zoneName), zoneName);
+        }
+        catch (Exception ex)
+        {
+            SummaryText.Text = $"Could not match zones: {ex.Message}";
+        }
+    }
+
+    /// <summary>Offers to add this zone's talkgroups to similar zones. With <paramref name="onlyChannelId"/>
+    /// (just after adding a channel) it covers that channel only, and stays quiet if there is nothing to offer.</summary>
+    private async Task MatchOtherZonesAsync(SqliteConnection db, long zoneId, string zoneName, long? onlyChannelId = null)
+    {
+        try
+        {
+            var plan = ZoneMatcher.Plan(db, zoneId, onlyChannelId);
+            if (onlyChannelId is not null && plan.Proposals.Count == 0) return;
+
+            var chosen = await ZoneMatchDialog.ShowAsync(this.XamlRoot, zoneName, plan);
+            if (chosen is null || chosen.Count == 0) return;
+
+            var added = ZoneMatcher.Apply(db, zoneId, chosen);
+            LoadZones(zoneName);
+            LoadChannels($"Added {added.Count} channel(s) to other zones: {string.Join(", ", added)}.");
+        }
+        catch (Exception ex)
+        {
+            SummaryText.Text = $"Could not match zones: {ex.Message}";
+        }
+    }
+
+    private static long NewestChannelId(SqliteConnection db, long zoneId)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT MAX(ChannelId) FROM ZoneChannels WHERE ZoneId = $zoneId;";
+        cmd.Parameters.Add(new SqliteParameter("$zoneId", zoneId));
+        return (long)cmd.ExecuteScalar()!;
     }
 
     private async void OnEditChannelClicked(object sender, RoutedEventArgs e)

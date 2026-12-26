@@ -38,6 +38,11 @@
                         channels that won't work on it are marked.
                         "Add Existing Channel..." lists the channels that suit the zone; one set up
                         for a different hotspot can be copied to match it.
+                        "Match Other Zones..." offers a zone's talkgroups to your other zones that carry
+                        the same ones, so a new talkgroup only has to be set up once.
+                        "Delete" can also remove the zone's channels and lists, for a hotspot you no
+                        longer have. Anything still used elsewhere is kept, and a copy of your
+                        codeplug is saved first.
                     </TextBlock>
                 </StackPanel>
             </Border>
@@ -134,13 +139,13 @@
                         <Run Text="Write Codeplug to Radio" FontWeight="SemiBold" Foreground="#dce6ea" /> sends the whole codeplug to the radio and reads it back to check it, in about a minute and a half. The radio restarts about twice during this, which is normal. If a write ever fails its check, a slower method that goes one section at a time is offered. A full memory backup is taken automatically just before, and again just after, so nothing is at risk without a way back.
                     </TextBlock>
                     <TextBlock Foreground="#aabbc4" FontSize="13" TextWrapping="Wrap">
-                        <Run Text="Backup Radio Memory" FontWeight="SemiBold" Foreground="#dce6ea" /> reads every known memory region to a timestamped file - safe, read-only, independent of writing.
+                        <Run Text="Backup Radio Memory" FontWeight="SemiBold" Foreground="#dce6ea" /> reads every known memory region to a timestamped file - safe, read-only, independent of writing. <Run Text="Restore Radio Memory" FontWeight="SemiBold" Foreground="#dce6ea" /> puts one of those files back, sending only what differs and then checking it.
                     </TextBlock>
                     <TextBlock Foreground="#aabbc4" FontSize="13" TextWrapping="Wrap">
                         <Run Text="Contribute a Memory-Map Sample" FontWeight="SemiBold" Foreground="#dce6ea" /> is also read-only, but for radios this project has no hardware to validate against (anything other than the AT-D878UV) - it uploads a raw memory capture to help extend real support to that model.
                     </TextBlock>
                     <TextBlock Foreground="#aabbc4" FontSize="13" TextWrapping="Wrap">
-                        <Run Text="Restore Previous Codeplug" FontWeight="SemiBold" Foreground="#dce6ea" /> lets you pick from any past Write Codeplug run, not just the most recent, and writes back exactly what it overwrote using the automatic backup taken just before it. If that write never actually reached the radio, it instead takes a fresh dump and proves the radio still matches the pre-write backup byte-for-byte, rather than just assuming so.
+                        <Run Text="Restore Previous Codeplug" FontWeight="SemiBold" Foreground="#dce6ea" /> lets you pick from any past Write Codeplug run, not just the most recent, and writes back exactly what it overwrote using the automatic backup taken just before it. If that write never reached the radio, it checks that nothing has changed.
                     </TextBlock>
                     <TextBlock Foreground="#aabbc4" FontSize="13" TextWrapping="Wrap">
                         <Run Text="Send Diagnostic Report" FontWeight="SemiBold" Foreground="#dce6ea" /> sends the automatic backup and a log of everything written for investigation, if something looks wrong after a write - no need to attach anything yourself.

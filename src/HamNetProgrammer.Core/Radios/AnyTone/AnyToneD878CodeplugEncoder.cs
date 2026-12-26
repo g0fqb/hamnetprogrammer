@@ -921,11 +921,22 @@ public static class AnyToneD878CodeplugEncoder
             ClearBit(usedBuffer, index); // 0 = used, per the inverted convention confirmed against real data
             WriteUInt32LE(controlBuffer, index * 4, (uint)index);
 
-            var bcdKey = BcdDigitsAsHexValue(dmrId, 4);
-            var shiftedKey = (bcdKey << 1) | (isGroupCall ? 1u : 0u);
-            offsetEntries.Add((shiftedKey, (uint)index));
+            offsetEntries.Add((ContactIdKey(dmrId, isGroupCall), (uint)index));
         }
 
+        yield return new EncodedRegion("TalkGroupListUsed", 0x02640000, usedBuffer);
+        yield return new EncodedRegion("TalkGroupsControlData", 0x02600000, controlBuffer);
+        yield return new EncodedRegion("ContactIdTable", ContactIdTableAddress, BuildContactIdTable(offsetEntries));
+        foreach (var (bank, buffer) in banks.OrderBy(kv => kv.Key))
+            yield return new EncodedRegion($"TalkGroupList[{bank}]", ContactBanksBaseAddress + (uint)bank * BetweenContactBanks, buffer);
+    }
+
+    internal const uint ContactIdTableAddress = 0x04800000;
+
+    internal static uint ContactIdKey(uint dmrId, bool isGroupCall) => (BcdDigitsAsHexValue(dmrId, 4) << 1) | (isGroupCall ? 1u : 0u);
+
+    internal static byte[] BuildContactIdTable(List<(uint Key, uint Position)> offsetEntries)
+    {
         offsetEntries.Sort((a, b) => a.Key.CompareTo(b.Key));
         offsetEntries.Add((0xFFFFFFFF, 0xFFFFFFFF));
         if (offsetEntries.Count % 2 != 0)
@@ -937,12 +948,43 @@ public static class AnyToneD878CodeplugEncoder
             WriteUInt32LE(contactIdTableBuffer, i * 8, offsetEntries[i].Key);
             WriteUInt32LE(contactIdTableBuffer, i * 8 + 4, offsetEntries[i].Position);
         }
+        return contactIdTableBuffer;
+    }
 
-        yield return new EncodedRegion("TalkGroupListUsed", 0x02640000, usedBuffer);
-        yield return new EncodedRegion("TalkGroupsControlData", 0x02600000, controlBuffer);
-        yield return new EncodedRegion("ContactIdTable", 0x04800000, contactIdTableBuffer);
-        foreach (var (bank, buffer) in banks.OrderBy(kv => kv.Key))
-            yield return new EncodedRegion($"TalkGroupList[{bank}]", ContactBanksBaseAddress + (uint)bank * BetweenContactBanks, buffer);
+    /// <summary>Works the lookup table out from a backup's own talkgroup list, because backups don't
+    /// include it.</summary>
+    internal static byte[] BuildContactIdTable(DumpReader backup)
+    {
+        var used = backup.GetRegion("TalkGroupListUsed");
+        var unreadable = 0;
+        var entries = new List<(uint Key, uint Position)>();
+        for (var index = 0; index < 10000 && index < used.Length * 8; index++)
+        {
+            if ((used[index / 8] & (1 << (index % 8))) != 0) continue; // 1 = not used
+            byte[] record;
+            var flatOffset = index / ContactsPerBank * (int)BetweenContactBanks + index % ContactsPerBank * TalkGroupRecordCodec.RecordLength;
+            if (backup.RegionSucceeded($"TalkGroupList[{index / ContactsPerBank}]"))
+                record = backup.GetTalkGroupRecord(index).ToArray();
+            else if (backup.RegionSucceeded("TalkGroupList") && flatOffset + TalkGroupRecordCodec.RecordLength <= backup.GetRegion("TalkGroupList").Length)
+                record = backup.GetRegion("TalkGroupList").Slice(flatOffset, TalkGroupRecordCodec.RecordLength).ToArray(); // before 24 July 2026: one piece
+            else
+                throw new InvalidOperationException("That backup is missing part of the talkgroup list, so it can't be restored safely.");
+            // Some July 2026 backups have a few blank records, even from a radio that worked. Nothing can
+            // be looked up from those, so they are left out.
+            if (record.AsSpan(36, 3).ContainsAnyInRange((byte)0x9A, (byte)0xFF))
+            {
+                unreadable++;
+                continue;
+            }
+            // Up to 0.3 this app let a 35-letter name run into the first byte of the number. No real
+            // DMR ID starts above 16, so that byte is a letter, not digits.
+            if (record[35] > 0x16) record[35] = 0;
+            var contact = TalkGroupRecordCodec.Decode(record);
+            entries.Add((ContactIdKey(contact.DmrId, contact.IsGroupCall), (uint)index));
+        }
+        if (unreadable * 20 > entries.Count + unreadable)
+            throw new InvalidOperationException("The talkgroup list in that backup is damaged, so it can't be restored safely. Pick a different backup.");
+        return BuildContactIdTable(entries);
     }
 
     private static uint BcdDigitsAsHexValue(long decimalValue, int byteCount)

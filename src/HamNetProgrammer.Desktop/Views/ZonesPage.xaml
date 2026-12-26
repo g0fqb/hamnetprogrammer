@@ -88,6 +88,8 @@
                             ToolTipService.ToolTip="Create a new channel from a talkgroup, using this zone's frequency/colour-code/slot." />
                     <Button x:Name="AddChannelButton" Content="Add Existing Channel..." Click="OnAddChannelClicked"
                             ToolTipService.ToolTip="Add a channel that already exists elsewhere but isn't in this zone yet." />
+                    <Button x:Name="MatchZonesButton" Content="Match Other Zones..." Click="OnMatchZonesClicked"
+                            ToolTipService.ToolTip="Add this zone's talkgroups to your other hotspots that carry the same set. Asks first, and never removes anything." />
                     <TextBlock x:Name="ChannelHintText" FontSize="11" Foreground="#8896a0" VerticalAlignment="Center"
                                Text="Select a zone, then add/reorder/remove its channels." />
                 </StackPanel>

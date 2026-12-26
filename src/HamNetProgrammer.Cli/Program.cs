@@ -44,6 +44,18 @@ if (args.Length > 0 && args[0].Equals("encode", StringComparison.OrdinalIgnoreCa
 if (args.Length > 0 && args[0].Equals("simulate-fast-write", StringComparison.OrdinalIgnoreCase))
     return RunSimulateFastWrite(args.Skip(1).ToArray());
 
+if (args.Length > 0 && args[0].Equals("simulate-restore", StringComparison.OrdinalIgnoreCase))
+    return RunSimulateRestore(args.Skip(1).ToArray());
+
+if (args.Length > 0 && args[0].Equals("simulate-restore-memory", StringComparison.OrdinalIgnoreCase))
+    return RunSimulateRestoreMemory(args.Skip(1).ToArray());
+
+if (args.Length > 0 && args[0].Equals("simulate-sync", StringComparison.OrdinalIgnoreCase))
+    return RunSimulateSync(args.Skip(1).ToArray());
+
+if (args.Length > 0 && args[0].Equals("match-zones", StringComparison.OrdinalIgnoreCase))
+    return RunMatchZones(args.Skip(1).ToArray());
+
 if (args.Length > 0 && args[0].Equals("write-codeplug", StringComparison.OrdinalIgnoreCase))
     return RunWriteCodeplug(args.Skip(1).ToArray());
 
@@ -1694,6 +1706,34 @@ static int RunImport(string[] importArgs)
     return 0;
 }
 
+// Shows what matching other zones to this one would add; --apply does it.
+static int RunMatchZones(string[] matchArgs)
+{
+    if (matchArgs.Length < 2)
+    {
+        Console.WriteLine("Usage: HamNetProgrammer.Cli match-zones <dbPath> <zone> [--apply]");
+        return 1;
+    }
+
+    using var db = CodeplugDatabase.OpenOrCreate(matchArgs[0]);
+    using var cmd = db.CreateCommand();
+    cmd.CommandText = "SELECT Id FROM Zones WHERE Name = $name;";
+    cmd.Parameters.AddWithValue("$name", matchArgs[1]);
+    if (cmd.ExecuteScalar() is not long zoneId)
+    {
+        Console.WriteLine($"No zone called '{matchArgs[1]}'.");
+        return 1;
+    }
+
+    var plan = ZoneMatcher.Plan(db, zoneId);
+    Console.WriteLine($"Similar zones: {string.Join(", ", plan.SimilarZones)}");
+    foreach (var p in plan.Proposals) Console.WriteLine($"  {p.TargetZoneName}: add {p.TalkGroup}{(p.Warning is null ? "" : $" ({p.Warning})")}");
+    if (plan.Extras.Count > 0) Console.WriteLine($"Only in the other zones: {string.Join(", ", plan.Extras)}");
+    if (matchArgs.Contains("--apply"))
+        Console.WriteLine($"Added: {string.Join(", ", ZoneMatcher.Apply(db, zoneId, plan.Proposals.Where(p => p.Warning is null)))}");
+    return 0;
+}
+
 static int RunBuildScanLists(string[] buildArgs)
 {
     var dbPath = buildArgs.Length > 0
@@ -1821,6 +1861,43 @@ static int RunEncode(string[] encodeArgs)
     return 0;
 }
 
+// Runs a worldwide sync and then each smaller one over the top of it on a simulated radio. Touches no hardware.
+static int RunSimulateSync(string[] simArgs)
+{
+    if (simArgs.Length < 2)
+    {
+        Console.WriteLine("Usage: HamNetProgrammer.Cli simulate-sync <dbPath> <radioid_users.csv>");
+        return 1;
+    }
+
+    using var db = CodeplugDatabase.OpenOrCreate(simArgs[0]);
+    var talkGroups = AnyToneD878CodeplugEncoder.BuildTalkGroupsOnly(db);
+    var users = RadioIdLookup.ReadAll(simArgs[1]);
+    var flash = new SimulatedD878Flash();
+    var ok = true;
+    foreach (var area in new[] { CallsignArea.Worldwide, CallsignArea.Europe, CallsignArea.UkAndIreland })
+    {
+        var chosen = users.Where(u => ReferenceDataPlan.IsInArea(u.DmrId, area))
+            .Select(u => new CallsignDbUser(u.DmrId, u.Callsign, u.Name, u.City, u.State, u.Country)).ToList();
+        var plan = ReferenceDataPlan.Build(talkGroups, CallsignDbEncoder.Build(chosen));
+        foreach (var r in plan.Regions)
+            for (var i = 0; i < r.Data.Length; i += 16) flash.Write(r.Address + (uint)i, r.Data[i..(i + 16)]);
+        flash.EndSession();
+
+        var wrong = plan.Verify(flash.Read).Count;
+        // Everything in the index past the last person must be blank, whatever was there before.
+        var indexEntries = CallsignDbEncoder.IndexBankAddresses
+            .SelectMany(a => flash.Read(a, 128_000).Chunk(8)).Count(e => e.Any(b => b != 0xFF));
+        flash.Write(talkGroups[0].Address, new byte[16]); // damage one block: the check has to notice
+        flash.EndSession();
+        var caught = plan.Verify(flash.Read).Count;
+        var good = wrong == 0 && indexEntries == chosen.Count && caught > 0;
+        ok &= good;
+        Console.WriteLine($"{area}: {chosen.Count:N0} people, {plan.TotalBytes:N0} bytes (~{plan.TotalBytes / 35_000.0 / 60:F1} min), {wrong} wrong, {indexEntries:N0} index entries, damage noticed: {caught > 0} -> {(good ? "PASS" : "FAIL")}");
+    }
+    return ok ? 0 : 1;
+}
+
 // Tries the one-pass write against a simulated radio loaded from a real backup, and compares the
 // result with what the normal block-at-a-time write would have left behind. Touches no hardware.
 static int RunSimulateFastWrite(string[] simArgs)
@@ -1898,6 +1975,97 @@ static int RunSimulateFastWrite(string[] simArgs)
 
     var ok = mismatches.Count == 0 && differences == 0 && untouched == 0 && caught.Count > 0 && afterRepair == 0;
     Console.WriteLine(ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
+}
+
+// Undoes a past one-session write on a simulated radio, starting from the backup taken after it.
+static int RunSimulateRestore(string[] simArgs)
+{
+    if (simArgs.Length < 1)
+    {
+        Console.WriteLine("Usage: HamNetProgrammer.Cli simulate-restore <write session folder> [<folder whose after-backup is on the radio now>]");
+        return 1;
+    }
+    DumpReader Load(string folder, string name) => DumpReader.Load(Path.Combine(folder, name + ".bin"), Path.Combine(folder, name + ".manifest.csv"));
+    var before = Load(simArgs[0], "baseline_before");
+    var now = Load(simArgs[^1], "baseline_after");
+    var flash = SimulatedD878Flash.FromDump(now);
+    var sent = WriteSessionAuditLog.ReadSentBlocks(Path.Combine(simArgs[0], "audit.jsonl"));
+
+    int Wrong(bool report)
+    {
+        var wrong = 0;
+        foreach (var n in before.RegionNames.Where(n => !n.StartsWith("RawFill_")))
+            if (!flash.Read(before.GetRegionAddress(n), before.GetRegion(n).Length).AsSpan().SequenceEqual(before.GetRegion(n)))
+            { wrong++; if (report) Console.WriteLine($"  STILL DIFFERENT: {n}"); }
+        return wrong;
+    }
+
+    var toUndo = Wrong(false);
+    var plans = OnePassRestore.Build(before, sent.Select(s => s.Address), flash.Read);
+    foreach (var plan in plans) { plan.Send(flash.Write); flash.EndSession(); }
+    var mismatches = plans.Sum(p => p.Verify(flash.Read).Count);
+    var left = Wrong(true);
+    var ok = sent.Count > 0 && mismatches == 0 && left == 0;
+
+    // Independent check of the rebuilt lookup table: every talkgroup's own number must lead back to it.
+    var table = flash.Read(0x04800000, 10000 * 8);
+    var usedBits = before.GetRegion("TalkGroupListUsed").ToArray();
+    int talkgroups = 0, astray = 0;
+    uint previous = 0;
+    for (var i = 0; ; i++)
+    {
+        var key = BitConverter.ToUInt32(table, i * 8);
+        if (key == 0xFFFFFFFF) break;
+        var position = (int)BitConverter.ToUInt32(table, i * 8 + 4);
+        var digits = Convert.ToHexString(before.GetTalkGroupRecord(position).Slice(35, 4));
+        if (string.CompareOrdinal(digits[..2], "16") > 0) digits = "00" + digits[2..]; // letter spilled over from a long name
+        if (key < previous || (key >> 1).ToString("X8") != digits || (usedBits[position / 8] & (1 << (position % 8))) != 0) astray++;
+        previous = key;
+        talkgroups++;
+    }
+    var listed = Enumerable.Range(0, 10000).Count(i => (usedBits[i / 8] & (1 << (i % 8))) == 0);
+    ok = ok && astray == 0 && talkgroups == listed;
+    Console.WriteLine($"Lookup table: {talkgroups} entries for {listed} talkgroups, {astray} wrong.");
+    Console.WriteLine($"{(ok ? "PASS" : "FAIL")}: {sent.Count} blocks sent, {toUndo} parts to undo, {plans.Count} session(s), {plans.Sum(p => p.TotalBytes):N0} bytes, {mismatches} blocks wrong, {left} parts still different.");
+    return ok ? 0 : 1;
+}
+
+// Restores a whole backup onto a simulated radio holding a different one, without a radio.
+static int RunSimulateRestoreMemory(string[] simArgs)
+{
+    if (simArgs.Length != 2)
+    {
+        Console.WriteLine("Usage: HamNetProgrammer.Cli simulate-restore-memory <backup.bin> <backup of the radio now.bin>");
+        return 1;
+    }
+    DumpReader Load(string bin) => DumpReader.Load(bin, Path.ChangeExtension(bin, null) + ".manifest.csv");
+    var backup = Load(simArgs[0]);
+    var now = Load(simArgs[1]);
+    var flash = SimulatedD878Flash.FromDump(now);
+    var before = OnePassRestore.FindDifferences(backup, flash.Read).Count;
+    IReadOnlyList<AnyToneD878OnePassPlan> plans;
+    try { plans = OnePassRestore.BuildForWholeBackup(backup, OnePassRestore.ReadFrom(now, flash.Read)); }
+    catch (InvalidOperationException ex) { Console.WriteLine($"REFUSED: {ex.Message}"); return 2; }
+    foreach (var plan in plans) { plan.Send(flash.Write); flash.EndSession(); }
+
+    // Compared here byte by byte, apart from the code being tested.
+    var wrong = new List<string>();
+    foreach (var n in backup.RegionNames.Where(n => !n.StartsWith("RawFill_") && n != "LocalInformation" && backup.RegionSucceeded(n)))
+    {
+        var actual = flash.Read(backup.GetRegionAddress(n), backup.GetRegion(n).Length);
+        for (var i = 0; i < actual.Length; i++)
+            if (actual[i] != backup.GetRegion(n)[i] && backup.GetRegionAddress(n) + (uint)i is not (0x0250001F or 0x02500020 or (>= 0x02500100 and < 0x025002F4) or (>= 0x02500300 and < 0x025004F4))) { wrong.Add(n); break; }
+    }
+    // Anything the backup doesn't name must be as it was, unless it's in a block that was rewritten.
+    var rewritten = plans.SelectMany(p => p.Blocks).Select(b => b.BlockAddress).ToHashSet();
+    var disturbed = now.RegionNames.Count(n => !rewritten.Contains(now.GetRegionAddress(n) / 0x40000 * 0x40000)
+        && now.GetRegionAddress(n) / 0x40000 == (now.GetRegionAddress(n) + (uint)now.GetRegion(n).Length - 1) / 0x40000
+        && !flash.Read(now.GetRegionAddress(n), now.GetRegion(n).Length).AsSpan().SequenceEqual(now.GetRegion(n)));
+    var mismatches = plans.Sum(p => p.Verify(flash.Read).Count);
+    var again = OnePassRestore.BuildForWholeBackup(backup, flash.Read).Count;
+    var ok = wrong.Count == 0 && mismatches == 0 && disturbed == 0 && again == 0;
+    Console.WriteLine($"{(ok ? "PASS" : "FAIL")}: {before} parts differed, {rewritten.Count} blocks, {plans.Count} session(s), {plans.Sum(p => p.TotalBytes):N0} bytes, {wrong.Count} still different {string.Join(",", wrong.Take(4))}, {mismatches} blocks wrong, {disturbed} disturbed, second restore needs {again} session(s).");
     return ok ? 0 : 1;
 }
 

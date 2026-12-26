@@ -17,6 +17,7 @@ around the AnyTone AT-D878UVII, and keeps everything in one place on your own PC
 - **Writes an AT-D878UVII in about a minute and a half**, then reads everything back to check it.
 - **Backs up first, every time.** Each write starts with a full backup of the radio, so you can put it
   back as it was.
+- **Matches your zones.** Add a talkgroup to one hotspot's zone and it offers to add it to the others.
 - **Up-to-date talkgroups.** Search the lists the networks publish, instead of typing numbers in.
 - **Keeps your lists in step.** Scan, group and roaming lists can follow your zones automatically.
 - **Checks your codeplug** for common mistakes, such as channels with no talkgroup.
@@ -41,8 +42,8 @@ Writing has been proven on one AT-D878UVII. Yours may have different firmware, s
 - Keep a copy of your codeplug from the software you use now.
 - Press **Read Codeplug from Radio** first, so the app starts from what you already have.
 - Don't unplug the radio or switch it off during a write. It will restart by itself about twice.
-- Leave **Restore Radio Memory** alone unless you really need it. It is the least tested part. To undo a
-  write, use **Restore Previous Codeplug**.
+- To undo a write, use **Restore Previous Codeplug**. To put a whole backup back, use
+  **Restore Radio Memory**. Both take about a minute and a half and check the result.
 
 The app comes with no warranty. You use it at your own risk.
 

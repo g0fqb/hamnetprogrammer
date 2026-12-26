@@ -34,8 +34,14 @@ public static class AppPaths
     // sessions, not scoped to any single one.
     public static string LastWrittenRegionsCachePath => EnsureParent(Path.Combine(DataRoot, "data", "last_write_regions.json"));
 
-    /// <summary>This file existing means "Show technical details" was left ticked on the AnyTone page.</summary>
-    public static string ShowDetailsTickedPath => EnsureParent(Path.Combine(DataRoot, "data", "show_details_ticked"));
+    /// <summary>The AnyTone model that last answered - see AnyToneUsb.</summary>
+    public static string KnownAnyTonePath => EnsureParent(Path.Combine(DataRoot, "data", "known_anytone.txt"));
+
+    /// <summary>This file existing means "Show details" was left ticked on the AnyTone page.</summary>
+    public static string ShowLogTickedPath => EnsureParent(Path.Combine(DataRoot, "data", "show_log_ticked"));
+
+    /// <summary>Remembers which callsigns "Sync Reference Data" sends.</summary>
+    public static string CallsignAreaPath => EnsureParent(Path.Combine(DataRoot, "data", "callsign_area.txt"));
 
     // RT-950 Pro (Ferrite) page: its saved choices, and where "Download Latest List" keeps ukrepeater.net's CSV.
     public static string FerriteSettingsPath => EnsureParent(Path.Combine(DataRoot, "data", "ferrite_export.json"));

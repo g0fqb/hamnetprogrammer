@@ -37,13 +37,13 @@ public sealed class AnyToneD878OnePassPlan
     // Written by RT Systems inside blocks this project also rewrites, but outside the extents the
     // block-at-a-time writer preserves - so that writer erases them. Carried over here. They are not
     // checked afterwards, because the radio appears to update the first of them itself.
-    private static readonly (uint Address, int Length)[] ExtraPreserved =
+    internal static readonly (uint Address, int Length)[] ExtraPreserved =
     [
         (0x02501900, 0x02504400 - 0x02501900),
         (0x02582000, 0x20),
     ];
 
-    private const int PasswordFlagOffset = 7;
+    internal const int PasswordFlagOffset = 7;
 
     public IReadOnlyList<OnePassBlock> Blocks { get; }
     public int TotalBytes => Blocks.Sum(b => b.Chunks.Count * ChunkSize);
@@ -88,6 +88,13 @@ public sealed class AnyToneD878OnePassPlan
         return plan;
     }
 
+    internal static AnyToneD878OnePassPlan FromBlocks(IReadOnlyList<OnePassBlock> blocks)
+    {
+        var plan = new AnyToneD878OnePassPlan(blocks);
+        plan.Validate();
+        return plan;
+    }
+
     // The encoder pads these with zeros to their maximum size. The unused tail is marked unused in
     // the radio's own bitmaps, and RT Systems leaves it erased.
     private static EncodedRegion Trim(EncodedRegion region, IReadOnlyList<EncodedRegion> all)
@@ -108,7 +115,7 @@ public sealed class AnyToneD878OnePassPlan
         return region;
     }
 
-    private static OnePassBlock BuildBlock(uint blockAddress, IReadOnlyList<EncodedRegion> parts)
+    internal static OnePassBlock BuildBlock(uint blockAddress, IReadOnlyList<EncodedRegion> parts)
     {
         var previousEnd = 0L;
         foreach (var p in parts)
@@ -193,7 +200,7 @@ public sealed class AnyToneD878OnePassPlan
             for (var i = 0; i < actual.Length; i++)
             {
                 var address = block.ImageAddress + (uint)i;
-                if (actual[i] == block.Image[i] || ExtraPreserved.Any(e => address >= e.Address && address < e.Address + e.Length)) continue;
+                if (actual[i] == block.Image[i] || DumpComparer.IsChangedByTheRadio(address) || ExtraPreserved.Any(e => address >= e.Address && address < e.Address + e.Length)) continue;
                 if (count++ == 0) first = address;
             }
             if (count > 0) mismatches.Add(new OnePassMismatch(block.BlockAddress, first, count));

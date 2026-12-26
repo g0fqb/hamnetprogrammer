@@ -69,17 +69,28 @@ public static class ZoneChannelFit
     /// everything else from the zone's own channels. The source is left alone.</summary>
     public static string CopyIntoZone(SqliteConnection db, long zoneId, long sourceChannelId)
     {
+        using var tx = db.BeginTransaction();
+        var (_, name) = CopyChannel(db, zoneId, sourceChannelId);
+        tx.Commit();
+        return name;
+    }
+
+    /// <summary>True if the zone's channels mostly share one digital setting, so a copy has something to follow.</summary>
+    internal static bool HasDigitalSettings(SqliteConnection db, long zoneId) =>
+        FindMainSettings(LoadRows(db, zoneId).Where(r => r.InZone).ToList()) is { } main && IsDigital(main);
+
+    /// <summary><see cref="CopyIntoZone"/> inside the caller's transaction.</summary>
+    internal static (long Id, string Name) CopyChannel(SqliteConnection db, long zoneId, long sourceChannelId)
+    {
         var rows = LoadRows(db, zoneId);
         var members = rows.Where(r => r.InZone).ToList();
         var main = FindMainSettings(members) ?? throw new InvalidOperationException("This zone's channels don't share one setting to copy.");
         var pattern = members.First(m => m.Settings == main);
         var source = rows.First(r => r.Id == sourceChannelId);
 
-        using var tx = db.BeginTransaction();
         string Text(string sql, params (string, object)[] parameters)
         {
             using var cmd = db.CreateCommand();
-            cmd.Transaction = tx;
             cmd.CommandText = sql;
             foreach (var (key, value) in parameters) cmd.Parameters.AddWithValue(key, value);
             return Convert.ToString(cmd.ExecuteScalar(), CultureInfo.InvariantCulture) ?? "";
@@ -109,8 +120,7 @@ public static class ZoneChannelFit
             INSERT INTO ZoneChannels (ZoneId, ChannelId, Position)
             VALUES ($zone, $channel, (SELECT COALESCE(MAX(Position) + 1, 0) FROM ZoneChannels WHERE ZoneId = $zone));
             """, ("$zone", zoneId), ("$channel", long.Parse(newId, CultureInfo.InvariantCulture)));
-        tx.Commit();
-        return name;
+        return (long.Parse(newId, CultureInfo.InvariantCulture), name);
     }
 
     // Shared by more than half the zone's channels, or the zone counts as mixed.

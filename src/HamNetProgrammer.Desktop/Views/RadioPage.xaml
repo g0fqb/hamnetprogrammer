@@ -27,8 +27,7 @@
             </Grid.RowDefinitions>
 
             <!-- Two columns instead of one long stack - roughly halves the vertical space these
-                 six cards need. Scrolls on its own, and is hidden during a write (its buttons can't
-                 be used then) so the messages below get the whole space. -->
+                 six cards need. Scrolls on its own. Stays on screen during a write, greyed out. -->
             <ScrollViewer x:Name="CardsScrollViewer" Grid.Row="0" ViewChanged="OnCardsViewChanged" SizeChanged="OnCardsSizeChanged" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Grid ColumnSpacing="12" Padding="0,0,0,4" SizeChanged="OnCardsSizeChanged">
                     <Grid.ColumnDefinitions>
@@ -90,7 +89,7 @@
                                     <StackPanel Spacing="8">
                                         <TextBlock Text="Restore previous codeplug" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" />
                                         <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
-                                                   Text="Pick from any past Write Codeplug run and write back exactly what it overwrote, from the automatic backup taken just before it - a way to back out if something looks wrong, even days later. If that write never actually reached the radio, this instead takes a fresh dump and proves the radio still matches the pre-write backup, rather than just assuming it." />
+                                                   Text="Pick from any past Write Codeplug run and write back exactly what it overwrote, from the automatic backup taken just before it - a way to back out if something looks wrong, even days later. If that write never reached the radio, it checks that nothing has changed." />
                                         <Button x:Name="RestoreButton" Content="Restore Previous Codeplug" Click="OnRestoreClicked" IsEnabled="False" />
                                     </StackPanel>
                                 </Border>
@@ -127,7 +126,7 @@
                                     <StackPanel Spacing="8">
                                         <TextBlock Text="Restore radio memory" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" />
                                         <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
-                                                   Text="Pick any past .bin memory dump (from Backup Radio Memory, or another diagnostics session) and write its ENTIRE contents back to the radio, overwriting everything currently there. A safety backup of the radio's current state is taken automatically first. Only available for a hardware-verified radio model." />
+                                                   Text="Pick any past .bin memory dump (from Backup Radio Memory, or another diagnostics session) and make the radio match it again. Only the parts that differ are sent, and the result is checked, which usually takes about a minute and a half. A safety backup of the radio's current state is taken automatically first. Only available for a hardware-verified radio model." />
                                         <Button x:Name="RestoreRadioMemoryButton" Content="Restore Radio Memory" Click="OnRestoreRadioMemoryClicked" />
                                     </StackPanel>
                                 </Border>
@@ -158,7 +157,12 @@
                             <StackPanel Spacing="8">
                                 <TextBlock Text="Sync reference data" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" />
                                 <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
-                                           Text="Writes your talkgroup list and the full radioid.net individual-callsign database (for caller ID on people you haven't added yourself) to the radio. This is separate from Write Codeplug because it rarely changes and takes far longer to upload - run it every few weeks, not after every small edit." />
+                                           Text="Sends your talkgroup list, and the callsigns and names the radio shows when someone you haven't added is talking. A shorter list is much quicker to send. Run it every few weeks, not after every small edit." />
+                                <ComboBox x:Name="CallsignAreaComboBox" Header="Callsigns to include" SelectionChanged="OnCallsignAreaChanged">
+                                    <ComboBoxItem Content="Worldwide (about 10 minutes)" Tag="Worldwide" />
+                                    <ComboBoxItem Content="Europe (about 4 minutes)" Tag="Europe" />
+                                    <ComboBoxItem Content="UK and Ireland (about 1 minute)" Tag="UkAndIreland" />
+                                </ComboBox>
                                 <Button x:Name="SyncReferenceDataButton" Content="Sync Reference Data" Click="OnSyncReferenceDataClicked" />
                             </StackPanel>
                         </Border>
@@ -172,16 +176,9 @@
                     Background="#e0924a" Foreground="#10161d" FontWeight="SemiBold" CornerRadius="14" />
 
             <Border x:Name="LogPanel" Visibility="Collapsed" Grid.Row="1" Background="#1a232c" CornerRadius="6" Margin="0,14,0,0">
-                <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <CheckBox x:Name="ShowDetailsCheckBox" Grid.Row="1" Margin="10,0,0,2" Content="Show technical details" FontSize="12" Click="OnShowDetailsClicked" />
                 <ScrollViewer x:Name="LogScrollViewer" Padding="10" SizeChanged="OnLogSizeChanged">
                     <TextBlock x:Name="LogText" SizeChanged="OnLogSizeChanged" FontFamily="Consolas" FontSize="13" Foreground="#dce6ea" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
                 </ScrollViewer>
-                </Grid>
             </Border>
         </Grid>
 
@@ -207,11 +204,18 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <Ellipse x:Name="ConnectionDot" Width="9" Height="9" Fill="#5a6570" />
                         <TextBlock x:Name="ConnectionStatusText" FontSize="12" Foreground="#dce6ea" Text="Not connected." />
+                    </StackPanel>
+
+                    <!-- Off by default: the progress bars and the final message are all most people need. -->
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                        <CheckBox x:Name="ShowDetailsCheckBox" Content="Show details" FontSize="12" Click="OnShowDetailsClicked" />
+                        <TextBlock x:Name="NotesText" FontSize="11" Foreground="#e0924a" Visibility="Collapsed" />
                     </StackPanel>
 
                     <!-- Two progress displays, not one (2026-08-16, user feedback that a single

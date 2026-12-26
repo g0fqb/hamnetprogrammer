@@ -20,6 +20,10 @@ public static class ContactPicker
         public required FrameworkElement Container { get; init; }
         public required Func<SqliteConnection, long?> GetOrCreateId { get; init; }
 
+        /// <summary>What's wrong with the text in the box, in words for the user, or null if it can be
+        /// saved. Check before <see cref="GetOrCreateId"/>.</summary>
+        public required Func<string?> Problem { get; init; }
+
         /// <summary>Fires with the chosen contact's display text whenever a suggestion is picked in
         /// either mode - e.g. for NewChannelDialog's "suggest a channel name" behavior, which
         /// otherwise can't reach either inner AutoSuggestBox directly since Container is now a
@@ -79,6 +83,7 @@ public static class ContactPicker
             GetOrCreateId = liveDb => privateRadio.IsChecked == true
                 ? privatePicker.GetOrCreateId(liveDb)
                 : groupPicker.GetOrCreateId(liveDb),
+            Problem = () => privateRadio.IsChecked == true ? privatePicker.Problem() : groupPicker.Problem(),
         };
         forward = display => picker.OnDisplayChosen?.Invoke(display);
         return picker;
@@ -147,6 +152,14 @@ public static class ContactPicker
         return new Picker
         {
             Container = box,
+            Problem = () =>
+            {
+                var typed = box.Text.Trim();
+                return typed.Length == 0
+                    || string.Equals(typed, selected.Display, StringComparison.OrdinalIgnoreCase)
+                    || localOptions.Any(o => string.Equals(o.Display, typed, StringComparison.OrdinalIgnoreCase))
+                    ? null : $"\"{typed}\" hasn't been picked from the list. Search for the person, then click their entry.";
+            },
             GetOrCreateId = liveDb =>
             {
                 var typed = box.Text.Trim();

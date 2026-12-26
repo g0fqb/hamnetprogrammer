@@ -119,14 +119,35 @@ public static class NewChannelDialog
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
 
+        var problemText = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed,
+            Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 0xe0, 0x92, 0x4a)),
+        };
+        var content = new StackPanel { Spacing = 8 };
+        content.Children.Add(problemText);
+        content.Children.Add(scrollViewer);
+
         var dialog = new ContentDialog
         {
             Title = "New Channel from Talk Group",
-            Content = scrollViewer,
+            Content = content,
             PrimaryButtonText = "Create",
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = xamlRoot,
+        };
+
+        // Keep the window open and say what's wrong, rather than closing with nothing saved.
+        dialog.PrimaryButtonClick += (sender, args) =>
+        {
+            var problem = contactPicker.Problem()
+                ?? (double.TryParse(rxMhzBox.Text, out _) && double.TryParse(txMhzBox.Text, out _) ? null : "Enter the receive and transmit frequencies in MHz, such as 433.45.");
+            if (problem is null) return;
+            args.Cancel = true;
+            problemText.Text = problem;
+            problemText.Visibility = Visibility.Visible;
         };
 
         var result = await dialog.ShowAsync();
@@ -136,7 +157,15 @@ public static class NewChannelDialog
             return false;
 
         var contactId = contactPicker.GetOrCreateId(db);
-        var name = string.IsNullOrWhiteSpace(nameBox.Text) ? "New Channel" : nameBox.Text.Trim();
+        var name = nameBox.Text.Trim();
+        if (name.Length == 0)
+        {
+            // Nothing was picked from the list to suggest a name, as when just a number is typed.
+            using var contactCmd = db.CreateCommand();
+            contactCmd.CommandText = "SELECT Name FROM Contacts WHERE Id = $id;";
+            contactCmd.Parameters.Add(new SqliteParameter("$id", (object?)contactId ?? DBNull.Value));
+            name = contactCmd.ExecuteScalar() is string contactName ? SuggestChannelName(zoneName, contactName) : "New Channel";
+        }
 
         using var tx = db.BeginTransaction();
 

@@ -20,9 +20,11 @@ public sealed record ImportResult(IReadOnlyList<ImportCategoryResult> Categories
 /// (Zones/Channels/Contacts/RadioIds/ScanLists/GroupLists/RoamingZones) that exist in the database
 /// but aren't on the connected radio are left alone - they may belong to a different radio sharing
 /// this same codeplug (e.g. two D878UVs kept in sync). A record that IS matched (by the natural key
-/// noted per step below) has its own fields, and any membership it owns, replaced with exactly
-/// what's on the radio - otherwise reading the same radio twice could never reflect a change made
-/// from its own keypad.
+/// noted per step below) has its own fields, and any membership it owns, replaced with what's on the
+/// radio - otherwise reading the same radio twice could never reflect a change made from its own
+/// keypad. The exception is a link to something this radio doesn't hold at all, such as a scan list
+/// entry for a channel that is only sent to another radio: the radio can't say anything about those,
+/// so they are kept (see <see cref="ReplaceMembers"/>).
 ///
 /// Decode order matches AnyToneD878CodeplugEncoder's own index-assignment order, reversed: records
 /// that other records reference by index (RadioIds, Contacts, then Channels) are decoded first, so
@@ -47,7 +49,7 @@ public static class AnyToneD878CodeplugImporter
         ImportZones(db, tx, dump, channelIdByFlatIndex, categories, warnings);
         ImportScanListMembership(db, tx, decodedScanLists, channelIdByFlatIndex, warnings);
         ImportGroupListMembership(db, tx, decodedGroupLists, contactIndex, warnings);
-        ImportRoaming(db, tx, dump, categories, warnings);
+        ImportRoaming(db, tx, dump, [.. channelIdByFlatIndex.Values], categories, warnings);
 
         tx.Commit();
         return new ImportResult(categories, warnings);
@@ -392,11 +394,23 @@ public static class AnyToneD878CodeplugImporter
                 long? scanListId = record.ScanListIndex is { } sli && scanListIndex.TryGetValue(sli, out var sid) ? sid : null;
                 long? groupListId = record.GroupListIndex is { } gli && groupListIndex.TryGetValue(gli, out var gid) ? gid : null;
 
-                using var find = db.CreateCommand();
-                find.Transaction = tx;
-                find.CommandText = "SELECT Id FROM Channels WHERE ChannelNumber = $num;";
-                find.Parameters.AddWithValue("$num", channelNumber);
-                var existing = find.ExecuteScalar();
+                long? existing = null;
+                using (var find = db.CreateCommand())
+                {
+                    find.Transaction = tx;
+                    find.CommandText = "SELECT Id, ScanListId, GroupListId FROM Channels WHERE ChannelNumber = $num;";
+                    find.Parameters.AddWithValue("$num", channelNumber);
+                    using var reader = find.ExecuteReader();
+                    if (reader.Read())
+                    {
+                        existing = reader.GetInt64(0);
+                        // A list that isn't on the radio can't be shown there, so "none" says nothing about it.
+                        if (scanListId is null && !reader.IsDBNull(1) && !scanListIndex.ContainsValue(reader.GetInt64(1)))
+                            scanListId = reader.GetInt64(1);
+                        if (groupListId is null && !reader.IsDBNull(2) && !groupListIndex.ContainsValue(reader.GetInt64(2)))
+                            groupListId = reader.GetInt64(2);
+                    }
+                }
 
                 long id;
                 if (existing is long existingId)
@@ -536,14 +550,65 @@ public static class AnyToneD878CodeplugImporter
 
     // ---- Scan List / Group List membership (second pass, now that Channels/Contacts exist) ----
 
+    /// <summary>Makes a list's members match the radio. Members the radio doesn't hold at all are kept.
+    /// If nothing else differs, the list is left exactly as it is, order included; otherwise they go
+    /// after the radio's own members. Table and column names are constants from this class.</summary>
+    private static void ReplaceMembers(SqliteConnection db, SqliteTransaction tx, string table, string listColumn,
+        string memberColumn, long listId, List<long> fromRadio, HashSet<long> onRadio)
+    {
+        fromRadio = fromRadio.Distinct().ToList();
+        var current = new List<long>();
+        using (var cmd = db.CreateCommand())
+        {
+            cmd.Transaction = tx;
+            cmd.CommandText = $"SELECT {memberColumn} FROM {table} WHERE {listColumn} = $id ORDER BY Position;";
+            cmd.Parameters.AddWithValue("$id", listId);
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read()) current.Add(reader.GetInt64(0));
+        }
+        if (current.Where(onRadio.Contains).SequenceEqual(fromRadio)) return;
+
+        using (var del = db.CreateCommand())
+        {
+            del.Transaction = tx;
+            del.CommandText = $"DELETE FROM {table} WHERE {listColumn} = $id;";
+            del.Parameters.AddWithValue("$id", listId);
+            del.ExecuteNonQuery();
+        }
+        var position = 0;
+        foreach (var memberId in fromRadio.Concat(current.Where(id => !onRadio.Contains(id))))
+        {
+            using var ins = db.CreateCommand();
+            ins.Transaction = tx;
+            ins.CommandText = $"INSERT INTO {table} ({listColumn}, {memberColumn}, Position) VALUES ($list, $member, $pos);";
+            ins.Parameters.AddWithValue("$list", listId);
+            ins.Parameters.AddWithValue("$member", memberId);
+            ins.Parameters.AddWithValue("$pos", position++);
+            ins.ExecuteNonQuery();
+        }
+    }
+
     private static void ImportScanListMembership(SqliteConnection db, SqliteTransaction tx,
         List<(long Id, ScanListRecord Record)> decoded, Dictionary<uint, long> channelIdByFlatIndex, List<string> warnings)
     {
+        HashSet<long> onRadio = [.. channelIdByFlatIndex.Values];
         foreach (var (scanListId, record) in decoded)
         {
             long? priority1 = record.PriorityChannel1Index is { } p1 && channelIdByFlatIndex.TryGetValue(p1, out var c1) ? c1 : null;
             long? priority2 = record.PriorityChannel2Index is { } p2 && channelIdByFlatIndex.TryGetValue(p2, out var c2) ? c2 : null;
 
+            using (var find = db.CreateCommand())
+            {
+                find.Transaction = tx;
+                find.CommandText = "SELECT PriorityChannel1Id, PriorityChannel2Id FROM ScanLists WHERE Id = $id;";
+                find.Parameters.AddWithValue("$id", scanListId);
+                using var reader = find.ExecuteReader();
+                if (reader.Read())
+                {
+                    if (priority1 is null && !reader.IsDBNull(0) && !onRadio.Contains(reader.GetInt64(0))) priority1 = reader.GetInt64(0);
+                    if (priority2 is null && !reader.IsDBNull(1) && !onRadio.Contains(reader.GetInt64(1))) priority2 = reader.GetInt64(1);
+                }
+            }
             using (var upd = db.CreateCommand())
             {
                 upd.Transaction = tx;
@@ -553,15 +618,8 @@ public static class AnyToneD878CodeplugImporter
                 upd.Parameters.AddWithValue("$id", scanListId);
                 upd.ExecuteNonQuery();
             }
-            using (var del = db.CreateCommand())
-            {
-                del.Transaction = tx;
-                del.CommandText = "DELETE FROM ScanListChannels WHERE ScanListId = $id;";
-                del.Parameters.AddWithValue("$id", scanListId);
-                del.ExecuteNonQuery();
-            }
 
-            var position = 0;
+            var members = new List<long>();
             foreach (var flatIndex in record.MemberChannelIndices)
             {
                 if (!channelIdByFlatIndex.TryGetValue(flatIndex, out var channelId))
@@ -569,31 +627,20 @@ public static class AnyToneD878CodeplugImporter
                     warnings.Add($"Scan List '{record.Name.Trim()}' references channel index {flatIndex}, which wasn't imported - skipped.");
                     continue;
                 }
-                using var ins = db.CreateCommand();
-                ins.Transaction = tx;
-                ins.CommandText = "INSERT INTO ScanListChannels (ScanListId, ChannelId, Position) VALUES ($sl, $channel, $pos);";
-                ins.Parameters.AddWithValue("$sl", scanListId);
-                ins.Parameters.AddWithValue("$channel", channelId);
-                ins.Parameters.AddWithValue("$pos", position++);
-                ins.ExecuteNonQuery();
+                members.Add(channelId);
             }
+            ReplaceMembers(db, tx, "ScanListChannels", "ScanListId", "ChannelId", scanListId, members, onRadio);
         }
     }
 
     private static void ImportGroupListMembership(SqliteConnection db, SqliteTransaction tx,
         List<(long Id, GroupListRecord Record)> decoded, Dictionary<int, long> contactIndex, List<string> warnings)
     {
+        HashSet<long> onRadio = [.. contactIndex.Values];
         foreach (var (groupListId, record) in decoded)
         {
-            using (var del = db.CreateCommand())
-            {
-                del.Transaction = tx;
-                del.CommandText = "DELETE FROM GroupListContacts WHERE GroupListId = $id;";
-                del.Parameters.AddWithValue("$id", groupListId);
-                del.ExecuteNonQuery();
-            }
 
-            var position = 0;
+            var members = new List<long>();
             foreach (var memberIndex in record.MemberContactIndices)
             {
                 if (!contactIndex.TryGetValue((int)memberIndex, out var contactId))
@@ -601,44 +648,43 @@ public static class AnyToneD878CodeplugImporter
                     warnings.Add($"Group List '{record.Name.Trim()}' references contact index {memberIndex}, which wasn't imported - skipped.");
                     continue;
                 }
-                using var ins = db.CreateCommand();
-                ins.Transaction = tx;
-                ins.CommandText = "INSERT INTO GroupListContacts (GroupListId, ContactId, Position) VALUES ($gl, $contact, $pos);";
-                ins.Parameters.AddWithValue("$gl", groupListId);
-                ins.Parameters.AddWithValue("$contact", contactId);
-                ins.Parameters.AddWithValue("$pos", position++);
-                ins.ExecuteNonQuery();
+                members.Add(contactId);
             }
+            ReplaceMembers(db, tx, "GroupListContacts", "GroupListId", "ContactId", groupListId, members, onRadio);
         }
     }
 
     // ---- Roaming ----
 
-    private static void ImportRoaming(SqliteConnection db, SqliteTransaction tx, DumpReader dump,
+    private static void ImportRoaming(SqliteConnection db, SqliteTransaction tx, DumpReader dump, HashSet<long> onRadio,
         List<ImportCategoryResult> categories, List<string> warnings)
     {
         if (!dump.HasRegion("RoamingChannelsUsed") || !dump.HasRegion("RoamingZonesUsed")) return;
 
-        // RoamingChannelRecord doesn't carry the original Channels.Id - it's always a mirror of a
-        // real channel (see AnyToneD878CodeplugEncoder.EncodeRoaming's own query), so match back to
-        // whatever was just imported by physical identity instead.
-        var channelByIdentity = new Dictionary<(long Rx, long Tx, byte Cc, byte Slot), long>();
+        // RoamingChannelRecord doesn't carry the original Channels.Id - it's a copy of a real channel
+        // (see AnyToneD878CodeplugEncoder.EncodeRoaming's own query), so match it back to one on the
+        // radio. Every talkgroup on a hotspot shares one frequency, colour code and slot, so the name
+        // has to match too: without it, they all came back as the hotspot's first channel.
+        var candidates = new Dictionary<(long Rx, long Tx, byte Cc, byte Slot), List<(long Id, string Name)>>();
         using (var cmd = db.CreateCommand())
         {
             cmd.Transaction = tx;
-            cmd.CommandText = "SELECT Id, RxFrequencyHz, TxFrequencyHz, ColorCode, TimeSlot FROM Channels;";
+            cmd.CommandText = "SELECT Id, RxFrequencyHz, TxFrequencyHz, ColorCode, TimeSlot, Name FROM Channels ORDER BY Id;";
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
+                if (!onRadio.Contains(reader.GetInt64(0))) continue;
                 var key = (reader.GetInt64(1), reader.GetInt64(2),
                     reader.IsDBNull(3) ? (byte)1 : (byte)reader.GetInt32(3),
                     reader.IsDBNull(4) ? (byte)1 : (byte)reader.GetInt32(4));
-                channelByIdentity.TryAdd(key, reader.GetInt64(0));
+                if (!candidates.TryGetValue(key, out var list)) candidates[key] = list = [];
+                list.Add((reader.GetInt64(0), reader.GetString(5).Trim()));
             }
         }
 
         var channelsUsed = dump.GetRegion("RoamingChannelsUsed").ToArray();
         var roamingChannelIndex = new Dictionary<int, long>();
+        var used = new HashSet<long>();
         for (var i = 0; i < 250; i++)
         {
             if (!IsBitSet(channelsUsed, i)) continue;
@@ -647,8 +693,14 @@ public static class AnyToneD878CodeplugImporter
             // Channels.TimeSlot convention (1/2) before matching.
             var slot = (byte)(record.Slot == 1 ? 2 : 1);
             var key = (record.RxFrequencyHz, record.TxFrequencyHz, record.ColorCode, slot);
-            if (channelByIdentity.TryGetValue(key, out var channelId))
-                roamingChannelIndex[i] = channelId;
+            var found = candidates.GetValueOrDefault(key) ?? [];
+            var match = found.FindIndex(c => c.Name == record.Name.Trim() && !used.Contains(c.Id));
+            if (match < 0 && found.Count == 1) match = 0; // renamed since, but nothing else it could be
+            if (match >= 0)
+            {
+                roamingChannelIndex[i] = found[match].Id;
+                used.Add(found[match].Id); // two channels can share a name too, and are stored in this order
+            }
             else
                 warnings.Add($"Roaming channel '{record.Name.Trim()}' doesn't match any imported channel - skipped.");
         }
@@ -687,15 +739,7 @@ public static class AnyToneD878CodeplugImporter
                 newLabels.Add(name);
             }
 
-            using (var del = db.CreateCommand())
-            {
-                del.Transaction = tx;
-                del.CommandText = "DELETE FROM RoamingZoneChannels WHERE RoamingZoneId = $id;";
-                del.Parameters.AddWithValue("$id", zoneId);
-                del.ExecuteNonQuery();
-            }
-
-            var position = 0;
+            var members = new List<long>();
             foreach (var roamingChannelIdx in record.MemberRoamingChannelIndices)
             {
                 if (!roamingChannelIndex.TryGetValue(roamingChannelIdx, out var channelId))
@@ -703,14 +747,9 @@ public static class AnyToneD878CodeplugImporter
                     warnings.Add($"Roaming Zone '{name}' references a roaming channel that wasn't matched - skipped.");
                     continue;
                 }
-                using var insMember = db.CreateCommand();
-                insMember.Transaction = tx;
-                insMember.CommandText = "INSERT INTO RoamingZoneChannels (RoamingZoneId, ChannelId, Position) VALUES ($zone, $channel, $pos);";
-                insMember.Parameters.AddWithValue("$zone", zoneId);
-                insMember.Parameters.AddWithValue("$channel", channelId);
-                insMember.Parameters.AddWithValue("$pos", position++);
-                insMember.ExecuteNonQuery();
+                members.Add(channelId);
             }
+            ReplaceMembers(db, tx, "RoamingZoneChannels", "RoamingZoneId", "ChannelId", zoneId, members, onRadio);
         }
 
         categories.Add(new ImportCategoryResult("Roaming Zones", matched, created, 0, newLabels));

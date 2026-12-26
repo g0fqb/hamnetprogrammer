@@ -33,6 +33,11 @@ public static class CallsignDbEncoder
 
     public const int MaxEntries = 500_000;
 
+    /// <summary>Start of every index bank the radio has room for, used or not.</summary>
+    public static IEnumerable<uint> IndexBankAddresses =>
+        Enumerable.Range(0, (MaxEntries * IndexEntrySize + IndexBankSize - 1) / IndexBankSize)
+            .Select(b => IndexBaseAddress + (uint)b * IndexBankSpacing);
+
     /// <param name="usersSortedById">Must already be sorted ascending by DmrId and deduped - the
     /// index's binary-searchability on the radio depends on ascending order, per both reference
     /// sources.</param>
