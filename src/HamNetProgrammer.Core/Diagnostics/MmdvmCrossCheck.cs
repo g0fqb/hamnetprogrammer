@@ -70,8 +70,8 @@ public static class MmdvmCrossCheck
 
         if (!result.FrequencyDataAvailable)
         {
-            lines.Add("Could not find a modem RX/TX frequency in this log.");
-            lines.Add("Make sure it's a full MMDVMHost log including its startup banner (\"Modem Parameters\"), not just a tail of recent activity.");
+            lines.Add("Could not find the hotspot's RX and TX frequencies in this log.");
+            lines.Add("They are written when the hotspot starts. Restart it, then download the log again and import that.");
             return string.Join(Environment.NewLine, lines);
         }
 

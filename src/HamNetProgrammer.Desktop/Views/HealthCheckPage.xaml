@@ -32,8 +32,11 @@
 
         <Border Grid.Row="3" Background="#1a232c" CornerRadius="6">
             <ScrollViewer Padding="14">
+                <StackPanel Spacing="12">
+                <Button x:Name="RemoveSparesButton" Click="OnRemoveSparesClicked" Visibility="Collapsed" Background="#e0924a" Foreground="#10161d" FontWeight="SemiBold" />
                 <TextBlock x:Name="ResultsText" FontFamily="Consolas" FontSize="12" Foreground="#dce6ea" TextWrapping="Wrap" IsTextSelectionEnabled="True"
                            Text="Click Run Health Check to scan the current database, or Import MMDVM Log to cross-check a hotspot's configuration." />
+                </StackPanel>
             </ScrollViewer>
         </Border>
     </Grid>

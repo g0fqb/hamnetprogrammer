@@ -353,15 +353,10 @@ public sealed partial class ZonesPage : Page
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
             if (alsoBox.IsChecked == true)
             {
-                var copyPath = Path.Combine(Path.GetDirectoryName(AppPaths.CodeplugDbPath)!, $"codeplug_before_zone_delete_{DateTime.Now:yyyyMMdd_HHmmss}.db");
-                using (var copy = new SqliteConnection($"Data Source={copyPath};Pooling=False"))
-                {
-                    copy.Open();
-                    db.BackupDatabase(copy);
-                }
+                var copyName = CodeplugCopy.Save(db, "zone_delete");
                 ZoneRemoval.Apply(db, plan);
                 LoadZones();
-                SummaryText.Text = $"Deleted '{zoneName}' with {string.Join(", ", going)}. The codeplug as it was is saved as {Path.GetFileName(copyPath)}. " + SummaryText.Text;
+                SummaryText.Text = $"Deleted '{zoneName}' with {string.Join(", ", going)}. The codeplug as it was is saved as {copyName}. " + SummaryText.Text;
                 return;
             }
 

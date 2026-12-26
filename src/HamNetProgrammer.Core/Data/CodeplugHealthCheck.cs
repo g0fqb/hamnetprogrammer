@@ -67,7 +67,7 @@ public static class CodeplugHealthCheck
             details.Add($"'{reader.GetString(0)}' appears {reader.GetInt64(6)}x, at channels {reader.GetString(5)}");
 
         if (details.Count == 0) return null;
-        return new HealthCheckFinding("Duplicate-looking Channels", $"{details.Count} group(s) of channels are identical in every field except channel number - likely leftover duplicates, not real distinct channels.", details);
+        return new HealthCheckFinding("Duplicate-looking Channels", $"{details.Count} group(s) of channels share the same name, frequencies, colour code, timeslot and talkgroup. If any are exact copies that nothing uses, a button above removes them.", details);
     }
 
     // ---- Scan Lists that have drifted from their same-named Zone's membership ----
@@ -103,7 +103,7 @@ public static class CodeplugHealthCheck
         }
 
         if (details.Count == 0) return null;
-        return new HealthCheckFinding("Scan List / Zone Drift", $"{details.Count} scan list(s) no longer match their zone's channel membership.", details);
+        return new HealthCheckFinding("Scan List / Zone Drift", $"{details.Count} scan list(s) no longer match their zone's channel membership. If \"Sync Lists with Zones\" is on, the next write puts this right.", details);
     }
 
     // ---- Group Lists that have drifted from their same-named Zone's distinct talkgroups ----
@@ -136,7 +136,7 @@ public static class CodeplugHealthCheck
         }
 
         if (details.Count == 0) return null;
-        return new HealthCheckFinding("Group List / Zone Drift", $"{details.Count} group list(s) no longer match their zone's distinct talkgroups.", details);
+        return new HealthCheckFinding("Group List / Zone Drift", $"{details.Count} group list(s) no longer match their zone's distinct talkgroups. If \"Sync Lists with Zones\" is on, the next write puts this right.", details);
     }
 
     // ---- Duplicate talkgroups (reuses the existing, already-proven detector) ----
@@ -148,7 +148,7 @@ public static class CodeplugHealthCheck
 
         var details = groups.Select(g =>
             $"TG{g.DmrId}: {string.Join(", ", g.Contacts.Select(c => $"'{c.Name}'{(c.Network is null ? " (manual)" : $" ({c.Network})")}"))}").ToList();
-        return new HealthCheckFinding("Duplicate Talkgroups", $"{groups.Count} DMR ID(s) have more than one contact - use \"Merge Duplicate Talkgroups\" to clean these up.", details);
+        return new HealthCheckFinding("Duplicate Talkgroups", $"{groups.Count} DMR ID(s) have more than one contact. If they're really the same talkgroup, use one of them on all your channels, then remove the other on the Contacts page.", details);
     }
 
     // ---- Talkgroups that don't exist on the network the zone's hotspot is on ----
@@ -167,7 +167,7 @@ public static class CodeplugHealthCheck
         var details = zones.SelectMany(z => NetworkDirectory.FindProblems(db, z.Network, z.Id)
             .Select(p => $"Zone '{z.Name}': '{p.ChannelName}' - {p.Reason}.")).ToList();
         if (details.Count == 0) return null;
-        return new HealthCheckFinding("Talkgroups Not On This Network", $"{details.Count} channel(s) use a talkgroup that won't work on their zone's network.", details);
+        return new HealthCheckFinding("Talkgroups Not On This Network", $"{details.Count} channel(s) use a talkgroup that won't work on their zone's network. On the Zones page, give the channel a different talkgroup or remove it, or use \"Network...\" if the zone's network is wrong.", details);
     }
 
     private static HashSet<long> GetChannelIds(SqliteConnection db, string table, string keyColumn, long keyValue)

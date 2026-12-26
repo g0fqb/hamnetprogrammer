@@ -26,6 +26,8 @@ public sealed record MmdvmConfigSnapshot(
 /// MMDVM-Host.cpp's "DMR RF Parameters" section prints "    Id: %u" then "    Color Code: %u"; its
 /// "Modem Parameters" section prints "    TX Frequency: %uHz (%uHz)" and "    RX Frequency: %uHz
 /// (%uHz)" (base frequency, then frequency+offset in parens - this parser takes the base value).
+/// Some versions leave the RX line out of "Modem Parameters" (seen in WPSD's 1 Dec 2026 build), so
+/// the same two fields in "Info Parameters" are used for whatever the modem section doesn't give.
 /// Log.cpp's line prefix is "%c: %04u-%02u-%02u %02u:%02u:%02u.%03u " (level letter, colon, space,
 /// timestamp, space) on every platform.
 /// </summary>
@@ -43,9 +45,13 @@ public static class MmdvmLogParser
     private static readonly Regex TxFrequencyField = new(@"^TX Frequency:\s*(\d+)Hz", RegexOptions.Compiled);
     private static readonly Regex RxFrequencyField = new(@"^RX Frequency:\s*(\d+)Hz", RegexOptions.Compiled);
 
+    // Written by a background thread, so it can land in the middle of a section. Not a header.
+    private static readonly Regex ThreadStarted = new(@"^Started the .* thread$", RegexOptions.Compiled);
+
     public static MmdvmConfigSnapshot Parse(string logText)
     {
         uint? dmrId = null, colorCode = null, rxFrequencyHz = null, txFrequencyHz = null;
+        uint? infoRxFrequencyHz = null, infoTxFrequencyHz = null;
         DateTime? timestamp = null;
         string? currentSection = null;
 
@@ -62,7 +68,13 @@ public static class MmdvmLogParser
             // in practice, but only whitespace-vs-not actually matters here).
             if (!char.IsWhiteSpace(rest[0]))
             {
-                currentSection = rest.Trim();
+                var header = rest.Trim();
+                if (ThreadStarted.IsMatch(header)) continue;
+                currentSection = header;
+                // A restart prints everything again, so nothing may be left over from the one before.
+                if (header == "Modem Parameters") rxFrequencyHz = txFrequencyHz = null;
+                else if (header == "Info Parameters") infoRxFrequencyHz = infoTxFrequencyHz = null;
+                else if (header == "DMR RF Parameters") dmrId = colorCode = null;
                 continue;
             }
 
@@ -89,10 +101,17 @@ public static class MmdvmLogParser
                     else if ((m = RxFrequencyField.Match(field)).Success)
                         rxFrequencyHz = uint.Parse(m.Groups[1].Value);
                     break;
+
+                case "Info Parameters":
+                    if ((m = TxFrequencyField.Match(field)).Success)
+                        infoTxFrequencyHz = uint.Parse(m.Groups[1].Value);
+                    else if ((m = RxFrequencyField.Match(field)).Success)
+                        infoRxFrequencyHz = uint.Parse(m.Groups[1].Value);
+                    break;
             }
         }
 
-        return new MmdvmConfigSnapshot(dmrId, colorCode, rxFrequencyHz, txFrequencyHz, timestamp);
+        return new MmdvmConfigSnapshot(dmrId, colorCode, rxFrequencyHz ?? infoRxFrequencyHz, txFrequencyHz ?? infoTxFrequencyHz, timestamp);
     }
 
     private static DateTime? ParseTimestamp(string text) =>
