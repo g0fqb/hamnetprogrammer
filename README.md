@@ -2,8 +2,12 @@
 
 **Set up your DMR radio without fighting the software.**
 
-A free Windows app for managing the channels, zones and talkgroups in a DMR radio. It is built
-around the AnyTone AT-D878UVII, and keeps everything in one place on your own PC.
+A free Windows app for the **AnyTone AT-D878UVII**. Manage your channels, zones and talkgroups in one
+place on your own PC, then write them to the radio in about a minute and a half.
+
+### [Download the latest version](https://github.com/g0fqb/hamnetprogrammer/releases/latest)
+
+For 64-bit Windows 10 or 11. See [how to install it](#install).
 
 ![Zones](docs/zones.png)
 
@@ -14,7 +18,7 @@ around the AnyTone AT-D878UVII, and keeps everything in one place on your own PC
 - **Helps you pick channels that work.** When you add a channel to a zone, it shows the ones that suit
   that hotspot or repeater. If you want a talkgroup from another zone, it makes a copy with the right
   frequency and colour code.
-- **Writes an AT-D878UVII in about a minute and a half**, then reads everything back to check it.
+- **Checks every write.** It reads everything back from the radio to make sure it arrived.
 - **Backs up first, every time.** Each write starts with a full backup of the radio, so you can put it
   back as it was.
 - **Shows who's calling.** Sends the worldwide callsign list, so the radio shows names instead of numbers.
@@ -25,17 +29,6 @@ around the AnyTone AT-D878UVII, and keeps everything in one place on your own PC
 - **Checks your codeplug** for common mistakes, such as channels with no talkgroup.
 
 ![Adding a channel](docs/add-channel.png)
-
-## Which radios
-
-| Radio | What works |
-|---|---|
-| **AnyTone AT-D878UVII** (Mark II) | Read and write. Tested on a real radio. |
-| AnyTone AT-D878UV (the original), AT-D868UV, AT-D578UV, AT-D890UV | **Not tested**, so the app won't write to them. They store some things differently. You can send in a read-only sample to help add support. |
-| TYT MD-380 / MD-390 | Import a codeplug from the radio. No writing. |
-| Uniden Bearcat BC125AT / UBC125XLT scanner | Channel memories. |
-| ATS-Mini receiver, with H.J. Berndt's firmware only | Read and write its memories. |
-| Radtel RT-950 Pro, with Ferrite firmware only | Makes a file for Ferrite Console to load. |
 
 ## Before you write to a radio
 
@@ -75,6 +68,21 @@ to the author by email, and it includes a copy of what was in your radio.
 **Airband and other scanner lists aren't included.** You can import your own, such as the lists UKAFG
 provides, on the Scanner and RT-950 Pro pages. They stay on your PC, so import a newer one when you
 want to update them.
+
+## Other radios
+
+The app is built for the AT-D878UVII (Mark II), and that's the only radio it writes a DMR codeplug to.
+
+It **won't write to other AnyTone models** (the original AT-D878UV, AT-D868UV, AT-D578UV and AT-D890UV),
+because they store some things differently and haven't been tested. If you have one, you can send in a
+read-only sample to help add support.
+
+It also has pages for a few other radios:
+
+- **Uniden BC125AT / UBC125XLT scanner:** read and write its channel memories.
+- **TYT MD-380 / MD-390:** import a codeplug from the radio. No writing.
+- **ATS-Mini receiver**, with H.J. Berndt's firmware only: read and write its memories.
+- **Radtel RT-950 Pro**, with Ferrite firmware only: make a file for Ferrite Console to load.
 
 ## Help and problems
 
