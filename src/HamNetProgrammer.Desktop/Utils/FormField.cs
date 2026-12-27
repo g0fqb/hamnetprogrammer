@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 
@@ -39,6 +40,8 @@ public static class FormField
             });
             ToolTipService.SetToolTip(labelBlock, tooltip);
         }
+        // So screen readers say what the box is for.
+        if (string.IsNullOrEmpty(AutomationProperties.GetName(control))) AutomationProperties.SetName(control, label);
         Grid.SetColumn(labelBlock, 0);
         Grid.SetColumn(control, 1);
         grid.Children.Add(labelBlock);

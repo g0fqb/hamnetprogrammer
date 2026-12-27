@@ -281,7 +281,7 @@ public static class AnyToneD878CodeplugEncoder
         cmd.CommandText = """
             SELECT ChannelNumber, Name, Mode, RxFrequencyHz, TxFrequencyHz, Bandwidth, Power,
                    ColorCode, TimeSlot, ContactId, RadioIdId, ScanListId, GroupListId,
-                   ExtraAttributesJson, Id
+                   ExtraAttributesJson, Id, ToneMode, CtcssHz, RxCtcssHz
             FROM Channels;
             """;
         using var reader = cmd.ExecuteReader();
@@ -315,12 +315,25 @@ public static class AnyToneD878CodeplugEncoder
                     warnings?.Add($"Channel '{channelName}' (channel {channelNumber}) references a talkgroup that can't be written to this radio (number too large) - its digital contact will be left unset.");
             }
 
+            // Only when Tone Mode says so: imported channels can carry a leftover 100 Hz with the mode off.
+            var isDigital = reader.GetString(2).Equals("Digital", StringComparison.OrdinalIgnoreCase);
+            var toneMode = isDigital || reader.IsDBNull(15) ? null : reader.GetString(15);
+            double? Tone(int column)
+            {
+                if (toneMode != "CTCSS" || reader.IsDBNull(column) || reader.GetDouble(column) is not (> 0 and var hz)) return null;
+                if (CtcssTones.IndexForTone(hz) != CtcssTones.CustomIndex) return hz;
+                warnings?.Add($"Channel '{channelName}' (channel {channelNumber}) uses {hz} Hz, which isn't a standard CTCSS tone, so it's written without it.");
+                return null;
+            }
+            if (toneMode == "DCS")
+                warnings?.Add($"Channel '{channelName}' (channel {channelNumber}) uses DCS, which this app can't write yet, so it's written without it.");
+
             var record = new ChannelRecord(
                 RxFrequencyHz: reader.GetInt64(3),
                 TxFrequencyHz: reader.GetInt64(4),
                 Is25kHz: !reader.IsDBNull(5) && reader.GetString(5).Contains("25"),
                 PowerLevel: PowerLevelFromText(reader.IsDBNull(6) ? null : reader.GetString(6)),
-                IsDigital: reader.GetString(2).Equals("Digital", StringComparison.OrdinalIgnoreCase),
+                IsDigital: isDigital,
                 ColorCode: reader.IsDBNull(7) ? (byte)1 : (byte)reader.GetInt32(7),
                 TimeSlot: reader.IsDBNull(8) ? (byte)1 : (byte)reader.GetInt32(8),
                 ContactIndex: contactIdx,
@@ -328,6 +341,8 @@ public static class AnyToneD878CodeplugEncoder
                 ScanListIndex: scanListsEnabled && !reader.IsDBNull(11) && scanListIndex.TryGetValue(reader.GetInt64(11), out var scanList) ? scanList : null,
                 GroupListIndex: !groupListsEnabled || reader.IsDBNull(12) ? null : groupListIndex.GetValueOrDefault(reader.GetInt64(12)),
                 Name: channelName,
+                CtcssEncodeHz: Tone(16),
+                CtcssDecodeHz: Tone(17),
                 ThroughMode: IsDmoSimplex(reader.IsDBNull(13) ? null : reader.GetString(13)));
 
             ChannelRecordCodec.Encode(record).CopyTo(buffer, slot * 64);

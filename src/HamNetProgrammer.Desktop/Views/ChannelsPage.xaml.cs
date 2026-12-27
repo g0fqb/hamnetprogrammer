@@ -20,7 +20,7 @@ public sealed partial class ChannelsPage : Page
     private static readonly SolidColorBrush ZonesBrush = new(Microsoft.UI.ColorHelper.FromArgb(255, 0x88, 0x96, 0xa0));
     private static readonly SolidColorBrush OrphanedBrush = new(Microsoft.UI.ColorHelper.FromArgb(255, 0xff, 0xb7, 0x4d));
 
-    public sealed record ChannelRow(long ChannelId, int ChannelNumber, string Name, string FrequencyMHz,
+    public sealed record ChannelRow(long ChannelId, int ChannelNumber, string Name, string FrequencyMHz, string Shift, string Type,
         string TalkGroup, string ColorCodeSlot, string Zones, SolidColorBrush ZonesColor);
 
     public ChannelsPage()
@@ -31,7 +31,7 @@ public sealed partial class ChannelsPage : Page
     }
 
     private void OnSearchTextChanged(object sender, TextChangedEventArgs e) => LoadChannels();
-    private void OnOrphanedFilterChanged(object sender, RoutedEventArgs e) => LoadChannels();
+    private void OnFilterClicked(object sender, RoutedEventArgs e) => LoadChannels();
 
     private void LoadChannels()
     {
@@ -47,7 +47,7 @@ public sealed partial class ChannelsPage : Page
 
             cmd.CommandText = $"""
                 SELECT c.Id, c.ChannelNumber, c.Name, c.RxFrequencyHz, ct.Name, c.ColorCode, c.TimeSlot,
-                       (SELECT GROUP_CONCAT(z.Name, ', ') FROM ZoneChannels zc JOIN Zones z ON z.Id = zc.ZoneId WHERE zc.ChannelId = c.Id)
+                       (SELECT GROUP_CONCAT(z.Name, ', ') FROM ZoneChannels zc JOIN Zones z ON z.Id = zc.ZoneId WHERE zc.ChannelId = c.Id), c.Mode, c.TxFrequencyHz
                 FROM Channels c
                 LEFT JOIN Contacts ct ON ct.Id = c.ContactId
                 {where}
@@ -57,13 +57,16 @@ public sealed partial class ChannelsPage : Page
 
             using var reader = cmd.ExecuteReader();
             var rows = new List<ChannelRow>();
-            var orphanCount = 0;
+            int orphanCount = 0, analogueCount = 0, digitalCount = 0;
             while (reader.Read())
             {
                 var zones = reader.IsDBNull(7) ? null : reader.GetString(7);
                 var isOrphan = zones is null;
                 if (isOrphan) orphanCount++;
+                var isDigital = reader.GetString(8) == "Digital";
+                if (isDigital) digitalCount++; else analogueCount++;
                 if (OrphanedOnlyCheckBox.IsChecked == true && !isOrphan) continue;
+                if ((isDigital ? DigitalCheckBox : AnalogueCheckBox).IsChecked != true) continue;
 
                 var talkGroup = reader.IsDBNull(4) ? "-" : reader.GetString(4);
                 var colorCode = reader.IsDBNull(5) ? "-" : reader.GetInt32(5).ToString();
@@ -72,12 +75,13 @@ public sealed partial class ChannelsPage : Page
                 rows.Add(new ChannelRow(
                     reader.GetInt64(0), reader.GetInt32(1), reader.GetString(2),
                     (reader.GetInt64(3) / 1_000_000.0).ToString("F5"),
-                    talkGroup, $"{colorCode}/{timeSlot}",
+                    ChannelTypeFields.Shift(reader.GetInt64(3) / 1e6, reader.GetInt64(9) / 1e6) ?? "-", isDigital ? "Digital" : "Analogue",
+                    isDigital ? talkGroup : "-", isDigital ? $"{colorCode}/{timeSlot}" : "-",
                     zones ?? "(not in any zone)", isOrphan ? OrphanedBrush : ZonesBrush));
             }
 
             ChannelListView.ItemsSource = rows;
-            SummaryText.Text = $"{rows.Count} shown, {orphanCount} not in any zone ({AppPaths.CodeplugDbPath})";
+            SummaryText.Text = $"{rows.Count} shown. {analogueCount} analogue, {digitalCount} digital, {orphanCount} not in any zone ({AppPaths.CodeplugDbPath})";
         }
         catch (Exception ex)
         {
@@ -111,7 +115,7 @@ public sealed partial class ChannelsPage : Page
             return;
         }
 
-        var saved = await ChannelEditDialog.ShowAsync(this.XamlRoot, channelId);
+        var saved = await ChannelEditDialog.ShowAsync(this.XamlRoot, channelId, isNew: true);
         if (!saved)
         {
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);

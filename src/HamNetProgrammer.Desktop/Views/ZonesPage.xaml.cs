@@ -11,7 +11,7 @@ namespace HamNetProgrammer.Desktop.Views;
 
 public sealed partial class ZonesPage : Page
 {
-    public sealed record ChannelRow(long ChannelId, int Position, string Name, string FrequencyMHz, string TalkGroup, string ColorCodeSlot, Brush TalkGroupBrush);
+    public sealed record ChannelRow(long ChannelId, int Position, string Name, string FrequencyMHz, string Shift, string Type, string TalkGroup, string ColorCodeSlot, Brush TalkGroupBrush);
     public sealed record ZoneRow(string Name, bool IsActive, string? TargetRadios, string TargetRadiosLabel, string? Network);
 
     public ZonesPage()
@@ -137,7 +137,7 @@ public sealed partial class ZonesPage : Page
 
             using var cmd = db.CreateCommand();
             cmd.CommandText = """
-                SELECT zc.Position, c.Id, c.Name, c.RxFrequencyHz, ct.Name AS TalkGroup, c.ColorCode, c.TimeSlot
+                SELECT zc.Position, c.Id, c.Name, c.RxFrequencyHz, ct.Name AS TalkGroup, c.ColorCode, c.TimeSlot, c.TxFrequencyHz, c.Mode
                 FROM Zones z
                 JOIN ZoneChannels zc ON zc.ZoneId = z.Id
                 JOIN Channels c ON c.Id = zc.ChannelId
@@ -161,8 +161,10 @@ public sealed partial class ZonesPage : Page
 
                 var hasProblem = problems.TryGetValue(channelId, out var reason);
                 if (hasProblem) talkGroup += $" ({reason})";
-                rows.Add(new ChannelRow(channelId, position, name, (rxHz / 1_000_000.0).ToString("F5"), talkGroup,
-                    $"{colorCode}/{timeSlot}", hasProblem ? problemBrush : normalBrush));
+                var isDigital = reader.GetString(8) == "Digital";
+                rows.Add(new ChannelRow(channelId, position, name, (rxHz / 1_000_000.0).ToString("F5"),
+                    ChannelTypeFields.Shift(rxHz / 1e6, reader.GetInt64(7) / 1e6) ?? "-", isDigital ? "Digital" : "Analogue",
+                    isDigital ? talkGroup : "-", isDigital ? $"{colorCode}/{timeSlot}" : "-", hasProblem ? problemBrush : normalBrush));
             }
 
             ChannelListView.ItemsSource = rows;
@@ -449,36 +451,45 @@ public sealed partial class ZonesPage : Page
         var zoneId = GetZoneId(db, zoneName);
 
         var choice = await ZoneChannelPickerDialog.ShowAsync(this.XamlRoot, zoneName,
-            ZoneChannelFit.DescribeZone(db, zoneId), ZoneChannelFit.GetCandidates(db, zoneId));
+            ZoneChannelFit.DescribeZone(db, zoneId), ZoneChannelFit.CountChannels(db, zoneId), ZoneChannelFit.GetCandidates(db, zoneId));
         if (choice is null) return;
-        var picked = choice.Channel;
 
         try
         {
-            if (choice.MakeCopy)
-            {
-                var copyName = ZoneChannelFit.CopyIntoZone(db, zoneId, picked.ChannelId);
-                LoadZones(zoneName);
-                LoadChannels($"Added '{copyName}', copied from '{picked.Name}'.");
-                await MatchOtherZonesAsync(db, zoneId, zoneName, NewestChannelId(db, zoneId));
-                return;
-            }
+            var (added, copied) = ZoneChannelFit.AddChannels(db, zoneId, choice.Channels, choice.MakeCopies);
+            LoadZones(zoneName);
+            LoadChannels(choice.Channels.Count == 1
+                ? copied == 1 ? $"Added a copy of '{choice.Channels[0].Name}'." : $"Added '{choice.Channels[0].Name}'."
+                : $"Added {added + copied} channels" + (copied > 0 ? $", {copied} of them copies." : "."));
 
-            using var insertCmd = db.CreateCommand();
-            insertCmd.CommandText = """
-                INSERT INTO ZoneChannels (ZoneId, ChannelId, Position)
-                VALUES ($zoneId, $channelId, (SELECT COALESCE(MAX(Position) + 1, 0) FROM ZoneChannels WHERE ZoneId = $zoneId));
-                """;
-            insertCmd.Parameters.Add(new SqliteParameter("$zoneId", zoneId));
-            insertCmd.Parameters.Add(new SqliteParameter("$channelId", picked.ChannelId));
-            insertCmd.ExecuteNonQuery();
-
-            LoadChannels($"Added '{picked.Name}'.");
-            await MatchOtherZonesAsync(db, zoneId, zoneName, picked.ChannelId);
+            // Only for a single channel: after adding a batch, Match Other Zones is there if it's wanted.
+            if (choice.Channels.Count == 1)
+                await MatchOtherZonesAsync(db, zoneId, zoneName, copied == 1 ? NewestChannelId(db, zoneId) : choice.Channels[0].ChannelId);
         }
         catch (Exception ex)
         {
             SummaryText.Text = $"Could not add channel: {ex.Message}";
+        }
+    }
+
+    private async void OnAddRepeatersClicked(object sender, RoutedEventArgs e)
+    {
+        if (SelectedZoneName is not { } zoneName) return;
+
+        try
+        {
+            using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            var zoneId = GetZoneId(db, zoneName);
+            var picked = await AddRepeatersDialog.ShowAsync(this.XamlRoot, db, zoneId, zoneName);
+            if (picked is null || picked.Count == 0) return;
+
+            var (created, reused) = RepeaterFinder.AddToZone(db, zoneId, picked);
+            LoadZones(zoneName);
+            LoadChannels($"Added {created + reused} repeater(s)" + (reused > 0 ? $", {reused} of them already in your channel list." : "."));
+        }
+        catch (Exception ex)
+        {
+            SummaryText.Text = $"Could not add repeaters: {ex.Message}";
         }
     }
 

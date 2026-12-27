@@ -18,6 +18,8 @@ For 64-bit Windows 10 or 11. See [how to install it](#install).
 - **Helps you pick channels that work.** When you add a channel to a zone, it shows the ones that suit
   that hotspot or repeater. If you want a talkgroup from another zone, it makes a copy with the right
   frequency and colour code.
+- **Add UK repeaters near you.** Type your locator and a distance, tick the FM and DMR repeaters you want,
+  and they go in with the right shift, access tone or colour code.
 - **Checks every write.** It reads everything back from the radio to make sure it arrived.
 - **Backs up first, every time.** Each write starts with a full backup of the radio, so you can put it
   back as it was.
@@ -60,7 +62,7 @@ Your codeplug stays on your PC. The app uses:
   TGIF, so the app always has one place to ask. If the server is down, the app goes to the networks
   directly. The server also looks up callsigns and DMR IDs, and tells the app when there is a new version.
 - **radioid.net** for the worldwide callsign list.
-- **ukrepeater.net** for UK repeaters, on the RT-950 Pro page.
+- **ukrepeater.net** for UK repeaters, in Add Repeaters on the Zones page and on the RT-950 Pro page.
 
 If you press **Send Diagnostic Report** or **Contribute Memory Sample**, the file goes through the server
 to the author by email, and it includes a copy of what was in your radio.

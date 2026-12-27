@@ -46,6 +46,9 @@ public static class AppPaths
     /// <summary>Remembers which callsigns "Sync Reference Data" sends.</summary>
     public static string CallsignAreaPath => EnsureParent(Path.Combine(DataRoot, "data", "callsign_area.txt"));
 
+    /// <summary>The locator and distance last used in Add Repeaters.</summary>
+    public static string RepeaterSearchPath => EnsureParent(Path.Combine(DataRoot, "data", "repeater_search.json"));
+
     // RT-950 Pro (Ferrite) page: its saved choices, and where "Download Latest List" keeps ukrepeater.net's CSV.
     public static string FerriteSettingsPath => EnsureParent(Path.Combine(DataRoot, "data", "ferrite_export.json"));
     public static string FerriteDownloadsDirectory => EnsureDirectory(Path.Combine(DataRoot, "data", "ferrite"));

@@ -1,6 +1,7 @@
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
@@ -20,6 +21,12 @@ public static class WelcomeDialog
         panel.Children.Add(Paragraph("Tick the ones you own to add their pages to the menu. You can change this later in Settings."));
         panel.Children.Add(MyRadiosPicker.Build());
 
+        panel.Children.Add(Heading("Where are you?"));
+        panel.Children.Add(Paragraph("Your locator lets the app find repeaters near you. It stays on this PC, and you can leave it blank."));
+        var locatorBox = new TextBox { PlaceholderText = "e.g. IO91WM", CharacterCasing = CharacterCasing.Upper, MaxLength = 6, Width = 150, HorizontalAlignment = HorizontalAlignment.Left };
+        AutomationProperties.SetName(locatorBox, "Your locator");
+        panel.Children.Add(locatorBox);
+
         panel.Children.Add(Heading("Where would you like to start?"));
         panel.Children.Add(Paragraph("If your 878 is already set up, read it first, so the app starts from what you have. Reading doesn't change the radio."));
 
@@ -32,7 +39,9 @@ public static class WelcomeDialog
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = xamlRoot,
         };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        var result = await dialog.ShowAsync();
+        AddRepeatersDialog.RememberLocator(locatorBox.Text);
+        return result == ContentDialogResult.Primary;
     }
 
     private static TextBlock Paragraph(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 13 };

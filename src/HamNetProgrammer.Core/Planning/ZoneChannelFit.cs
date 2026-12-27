@@ -6,7 +6,11 @@ namespace HamNetProgrammer.Core.Planning;
 
 /// <summary>A channel that could be added to a zone. <paramref name="Problem"/> is null if it will
 /// work there and isn't there already. <paramref name="CanCopy"/> means a copy using the zone's own settings would work.</summary>
-public sealed record ZoneCandidate(long ChannelId, int ChannelNumber, string Name, string FrequencyMHz, string? Problem, bool CanCopy);
+public sealed record ZoneCandidate(long ChannelId, int ChannelNumber, string Name, string FrequencyMHz, string? Problem, bool CanCopy,
+    bool IsDigital, bool InAnyZone, long? ContactId)
+{
+    public string Type => IsDigital ? "Digital" : "Analogue";
+}
 
 /// <summary>
 /// Works out whether a channel suits a zone. A zone normally stands for one hotspot or repeater, so
@@ -21,7 +25,7 @@ public static class ZoneChannelFit
 {
     private sealed record Settings(string Mode, long RxHz, long TxHz, int? ColorCode);
 
-    private sealed record Row(long Id, int Number, string Name, Settings Settings, int? TimeSlot, long? ContactId, bool InZone);
+    private sealed record Row(long Id, int Number, string Name, Settings Settings, int? TimeSlot, long? ContactId, bool InZone, bool InAnyZone);
 
     private static bool IsDigital(Settings s) => s.Mode == "Digital";
 
@@ -54,7 +58,8 @@ public static class ZoneChannelFit
             result.Add(new ZoneCandidate(row.Id, row.Number, row.Name, Mhz(row.Settings.RxHz),
                 problems.Count == 0 ? null : string.Join("; ", problems),
                 CanCopy: settingsProblem is not null && networkProblem is null && duplicate is null
-                    && IsDigital(main!) && IsDigital(row.Settings) && row.ContactId is not null));
+                    && IsDigital(main!) && IsDigital(row.Settings) && row.ContactId is not null,
+                IsDigital(row.Settings), row.InAnyZone, row.ContactId));
         }
         return result;
     }
@@ -64,6 +69,47 @@ public static class ZoneChannelFit
         FindMainSettings(LoadRows(db, zoneId).Where(r => r.InZone).ToList()) is not { } main ? null
             : main.RxHz == main.TxHz ? $"{Mhz(main.RxHz)} MHz{ColorCodeText(main)}"
             : $"{Mhz(main.RxHz)} MHz (transmit {Mhz(main.TxHz)}){ColorCodeText(main)}";
+
+    public static int CountChannels(SqliteConnection db, long zoneId)
+    {
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM ZoneChannels WHERE ZoneId = $zone;";
+        cmd.Parameters.AddWithValue("$zone", zoneId);
+        return Convert.ToInt32(cmd.ExecuteScalar());
+    }
+
+    /// <summary>Adds several channels to the end of the zone, in the order given, all or none. With
+    /// <paramref name="copyUnsuitable"/> the ones that won't work there are copied using the zone's own settings
+    /// instead - once per talkgroup, since those copies would all be the same.</summary>
+    /// <returns>How many were added as they are, and how many were copied.</returns>
+    public static (int Added, int Copied) AddChannels(SqliteConnection db, long zoneId, IReadOnlyList<ZoneCandidate> channels, bool copyUnsuitable)
+    {
+        using var tx = db.BeginTransaction();
+        int added = 0, copied = 0;
+        var copiedTalkGroups = new HashSet<long>();
+        foreach (var channel in channels)
+        {
+            if (copyUnsuitable && channel.Problem is not null)
+            {
+                if (!channel.CanCopy || !copiedTalkGroups.Add(channel.ContactId!.Value)) continue;
+                CopyChannel(db, zoneId, channel.ChannelId);
+                copied++;
+                continue;
+            }
+            using var cmd = db.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = """
+                INSERT INTO ZoneChannels (ZoneId, ChannelId, Position)
+                VALUES ($zone, $channel, (SELECT COALESCE(MAX(Position) + 1, 0) FROM ZoneChannels WHERE ZoneId = $zone));
+                """;
+            cmd.Parameters.AddWithValue("$zone", zoneId);
+            cmd.Parameters.AddWithValue("$channel", channel.ChannelId);
+            cmd.ExecuteNonQuery();
+            added++;
+        }
+        tx.Commit();
+        return (added, copied);
+    }
 
     /// <summary>Creates a new channel in the zone for the source channel's talkgroup, taking
     /// everything else from the zone's own channels. The source is left alone.</summary>
@@ -147,7 +193,8 @@ public static class ZoneChannelFit
         using var cmd = db.CreateCommand();
         cmd.CommandText = """
             SELECT c.Id, c.ChannelNumber, c.Name, c.Mode, c.RxFrequencyHz, c.TxFrequencyHz, c.ColorCode, c.TimeSlot, c.ContactId,
-                   EXISTS (SELECT 1 FROM ZoneChannels zc WHERE zc.ZoneId = $zone AND zc.ChannelId = c.Id)
+                   EXISTS (SELECT 1 FROM ZoneChannels zc WHERE zc.ZoneId = $zone AND zc.ChannelId = c.Id),
+                   EXISTS (SELECT 1 FROM ZoneChannels zc WHERE zc.ChannelId = c.Id)
             FROM Channels c ORDER BY c.ChannelNumber;
             """;
         cmd.Parameters.AddWithValue("$zone", zoneId);
@@ -160,7 +207,7 @@ public static class ZoneChannelFit
             int? colorCode = mode == "Digital" && !reader.IsDBNull(6) ? reader.GetInt32(6) : null;
             rows.Add(new Row(reader.GetInt64(0), reader.GetInt32(1), reader.GetString(2),
                 new Settings(mode, reader.GetInt64(4), reader.GetInt64(5), colorCode),
-                reader.IsDBNull(7) ? null : reader.GetInt32(7), reader.IsDBNull(8) ? null : reader.GetInt64(8), reader.GetInt64(9) != 0));
+                reader.IsDBNull(7) ? null : reader.GetInt32(7), reader.IsDBNull(8) ? null : reader.GetInt64(8), reader.GetInt64(9) != 0, reader.GetInt64(10) != 0));
         }
         return rows;
     }

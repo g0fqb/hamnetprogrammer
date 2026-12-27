@@ -82,6 +82,7 @@ public static class NewChannelDialog
         }
 
         var hasPattern = rxMhz is not null;
+        var type = new ChannelTypeFields(mode, bandwidth, toneMode, ctcss, rxCtcss, dcs, rxDcs);
         var contactPicker = ContactPicker.Build(db, null, preferredNetwork, NetworkDirectory.GetZoneNetwork(db, zoneId));
         var nameBox = new TextBox { MaxLength = 16 };
         var rxMhzBox = new TextBox { Text = rxMhz?.ToString("F5") ?? "" };
@@ -101,21 +102,49 @@ public static class NewChannelDialog
         };
 
         var form = new StackPanel { Spacing = 10 };
-        form.Children.Add(FormField.Row("Contact", contactPicker.Container,
-            "Group Call for a talkgroup (type to search, or type a new one to create it), or Private Call for a specific person (search callsign/name)."));
+        form.Children.Add(type.TypeRow);
+        var contactRow = FormField.Row("Contact", contactPicker.Container,
+            "Group Call for a talkgroup (type to search, or type a new one to create it), or Private Call for a specific person (search callsign/name).");
+        form.Children.Add(contactRow);
         form.Children.Add(FormField.Row("Name", nameBox, "The channel's display name on the radio (max 16 characters)."));
         form.Children.Add(FormField.Row("Rx Frequency (MHz)", rxMhzBox,
             hasPattern ? "Inherited from this zone's other channels." : "This zone has no channels yet, so there's no frequency to inherit - enter one."));
         form.Children.Add(FormField.Row("Tx Frequency (MHz)", txMhzBox, "For a simplex hotspot this is usually the same as Rx."));
-        form.Children.Add(FormField.Row("Color Code", colorCodeCombo, "DMR colour code (0-15). Inherited from this zone's other channels."));
-        form.Children.Add(FormField.Row("Repeater Slot", timeSlotCombo, "DMR timeslot (1 or 2). Inherited from this zone's other channels."));
+        form.Children.Add(ChannelTypeFields.ShiftRow(rxMhzBox, txMhzBox));
+        var digitalPanel = new StackPanel { Spacing = 10 };
+        digitalPanel.Children.Add(FormField.Row("Color Code", colorCodeCombo, "DMR colour code (0-15). Inherited from this zone's other channels."));
+        digitalPanel.Children.Add(FormField.Row("Repeater Slot", timeSlotCombo, "DMR timeslot (1 or 2). Inherited from this zone's other channels."));
+        form.Children.Add(digitalPanel);
+        form.Children.Add(type.AnaloguePanel);
         form.Children.Add(FormField.Row("Tx Power", powerCombo, "Transmit power level. Inherited from this zone's other channels."));
+
+        // The zone's frequency only suits a new channel of the zone's own type.
+        var startedAnalogue = type.IsAnalogue;
+        var (zoneRx, zoneTx) = (rxMhzBox.Text, txMhzBox.Text);
+        void ShowFieldsForType()
+        {
+            contactRow.Visibility = digitalPanel.Visibility = ChannelTypeFields.Show(!type.IsAnalogue);
+            var suits = type.IsAnalogue == startedAnalogue;
+            if (!suits && rxMhzBox.Text == zoneRx && txMhzBox.Text == zoneTx) rxMhzBox.Text = txMhzBox.Text = "";
+            else if (suits && rxMhzBox.Text.Length == 0 && txMhzBox.Text.Length == 0) (rxMhzBox.Text, txMhzBox.Text) = (zoneRx, zoneTx);
+        }
+        type.Changed += ShowFieldsForType;
+        ShowFieldsForType();
+
+        // Transmit follows receive until it's typed separately.
+        var lastRx = rxMhzBox.Text;
+        rxMhzBox.TextChanged += (_, _) =>
+        {
+            if (txMhzBox.Text == lastRx) txMhzBox.Text = rxMhzBox.Text;
+            lastRx = rxMhzBox.Text;
+        };
 
         var scrollViewer = new ScrollViewer
         {
             Content = form,
             Height = 420,
-            Width = 520,
+            Width = 620,
+            Padding = new Thickness(0, 0, 16, 0), // room for the scroll bar
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
 
@@ -131,7 +160,7 @@ public static class NewChannelDialog
 
         var dialog = new ContentDialog
         {
-            Title = "New Channel from Talk Group",
+            Title = "New Channel",
             Content = content,
             PrimaryButtonText = "Create",
             CloseButtonText = "Cancel",
@@ -139,10 +168,17 @@ public static class NewChannelDialog
             XamlRoot = xamlRoot,
         };
 
+        // The standard limit is narrower than the form, and cut off its right-hand edge.
+        dialog.Resources["ContentDialogMaxWidth"] = 700.0;
+
+        void ClearProblem() => problemText.Visibility = Visibility.Collapsed;
+        type.Changed += ClearProblem;
+        nameBox.TextChanged += (_, _) => ClearProblem();
+
         // Keep the window open and say what's wrong, rather than closing with nothing saved.
         dialog.PrimaryButtonClick += (sender, args) =>
         {
-            var problem = contactPicker.Problem()
+            var problem = (type.IsAnalogue ? string.IsNullOrWhiteSpace(nameBox.Text) ? "Give the channel a name." : type.Problem() : contactPicker.Problem())
                 ?? (double.TryParse(rxMhzBox.Text, out _) && double.TryParse(txMhzBox.Text, out _) ? null : "Enter the receive and transmit frequencies in MHz, such as 433.45.");
             if (problem is null) return;
             args.Cancel = true;
@@ -156,7 +192,7 @@ public static class NewChannelDialog
         if (!double.TryParse(rxMhzBox.Text, out var finalRxMhz) || !double.TryParse(txMhzBox.Text, out var finalTxMhz))
             return false;
 
-        var contactId = contactPicker.GetOrCreateId(db);
+        var contactId = type.IsAnalogue ? null : contactPicker.GetOrCreateId(db);
         var name = nameBox.Text.Trim();
         if (name.Length == 0)
         {
@@ -185,10 +221,10 @@ public static class NewChannelDialog
                 SELECT last_insert_rowid();
                 """;
             insertCmd.Parameters.Add(new SqliteParameter("$name", name));
-            insertCmd.Parameters.Add(new SqliteParameter("$mode", mode));
+            insertCmd.Parameters.Add(new SqliteParameter("$mode", type.Mode));
             insertCmd.Parameters.Add(new SqliteParameter("$rxHz", (long)Math.Round(finalRxMhz * 1_000_000)));
             insertCmd.Parameters.Add(new SqliteParameter("$txHz", (long)Math.Round(finalTxMhz * 1_000_000)));
-            insertCmd.Parameters.Add(new SqliteParameter("$bandwidth", (object?)NullIfEmpty(bandwidth) ?? DBNull.Value));
+            insertCmd.Parameters.Add(new SqliteParameter("$bandwidth", type.IsAnalogue ? type.Bandwidth : "12.5 kHz"));
             insertCmd.Parameters.Add(new SqliteParameter("$power", (object?)(powerCombo.SelectedItem as string) ?? DBNull.Value));
             insertCmd.Parameters.Add(new SqliteParameter("$admit", (object?)NullIfEmpty(admitCriteria) ?? DBNull.Value));
             insertCmd.Parameters.Add(new SqliteParameter("$colorCode", ParseIntOrNull(colorCodeCombo.SelectedItem as string) ?? colorCode));
@@ -196,12 +232,12 @@ public static class NewChannelDialog
             insertCmd.Parameters.Add(new SqliteParameter("$contactId", (object?)contactId ?? DBNull.Value));
             insertCmd.Parameters.Add(new SqliteParameter("$radioIdId", (object?)radioIdId ?? DBNull.Value));
             insertCmd.Parameters.Add(new SqliteParameter("$scanListId", (object?)scanListId ?? DBNull.Value));
-            insertCmd.Parameters.Add(new SqliteParameter("$groupListId", (object?)groupListId ?? DBNull.Value));
-            insertCmd.Parameters.Add(new SqliteParameter("$toneMode", (object?)NullIfEmpty(toneMode) ?? DBNull.Value));
-            insertCmd.Parameters.Add(new SqliteParameter("$ctcss", (object?)ctcss ?? DBNull.Value));
-            insertCmd.Parameters.Add(new SqliteParameter("$rxCtcss", (object?)rxCtcss ?? DBNull.Value));
-            insertCmd.Parameters.Add(new SqliteParameter("$dcs", (object?)NullIfEmpty(dcs) ?? DBNull.Value));
-            insertCmd.Parameters.Add(new SqliteParameter("$rxDcs", (object?)NullIfEmpty(rxDcs) ?? DBNull.Value));
+            insertCmd.Parameters.Add(new SqliteParameter("$groupListId", (object?)(type.IsAnalogue ? null : groupListId) ?? DBNull.Value));
+            insertCmd.Parameters.Add(new SqliteParameter("$toneMode", type.IsAnalogue ? type.ToneMode : "Off"));
+            insertCmd.Parameters.Add(new SqliteParameter("$ctcss", (object?)type.Tone ?? DBNull.Value));
+            insertCmd.Parameters.Add(new SqliteParameter("$rxCtcss", (object?)type.RxTone ?? DBNull.Value));
+            insertCmd.Parameters.Add(new SqliteParameter("$dcs", (object?)type.Dcs ?? DBNull.Value));
+            insertCmd.Parameters.Add(new SqliteParameter("$rxDcs", (object?)type.RxDcs ?? DBNull.Value));
             channelId = (long)insertCmd.ExecuteScalar()!;
         }
 

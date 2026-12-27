@@ -421,7 +421,11 @@ public static class AnyToneD878CodeplugImporter
                     upd.CommandText = """
                         UPDATE Channels SET Name = $name, Mode = $mode, RxFrequencyHz = $rx, TxFrequencyHz = $tx,
                                Bandwidth = $bw, Power = $pow, ColorCode = $cc, TimeSlot = $ts,
-                               ContactId = $contact, RadioIdId = $radioId, ScanListId = $scanList, GroupListId = $groupList
+                               ContactId = $contact, RadioIdId = $radioId, ScanListId = $scanList, GroupListId = $groupList,
+                               -- Kept if the radio has none: before 0.4.5 this app didn't write tones, so the radio may be missing one set here.
+                               ToneMode = COALESCE($toneMode, ToneMode),
+                               CtcssHz = CASE WHEN $toneMode IS NULL THEN CtcssHz ELSE $ctcss END,
+                               RxCtcssHz = CASE WHEN $toneMode IS NULL THEN RxCtcssHz ELSE $rxCtcss END
                         WHERE Id = $id;
                         """;
                     AddChannelParameters(upd, record, channelNumber, mode, bandwidth, power, contactId, radioIdId, scanListId, groupListId);
@@ -435,8 +439,8 @@ public static class AnyToneD878CodeplugImporter
                     ins.Transaction = tx;
                     ins.CommandText = """
                         INSERT INTO Channels (ChannelNumber, Name, Mode, RxFrequencyHz, TxFrequencyHz, Bandwidth, Power,
-                               ColorCode, TimeSlot, ContactId, RadioIdId, ScanListId, GroupListId)
-                        VALUES ($num, $name, $mode, $rx, $tx, $bw, $pow, $cc, $ts, $contact, $radioId, $scanList, $groupList);
+                               ColorCode, TimeSlot, ContactId, RadioIdId, ScanListId, GroupListId, ToneMode, CtcssHz, RxCtcssHz)
+                        VALUES ($num, $name, $mode, $rx, $tx, $bw, $pow, $cc, $ts, $contact, $radioId, $scanList, $groupList, $toneMode, $ctcss, $rxCtcss);
                         SELECT last_insert_rowid();
                         """;
                     AddChannelParameters(ins, record, channelNumber, mode, bandwidth, power, contactId, radioIdId, scanListId, groupListId);
@@ -468,6 +472,10 @@ public static class AnyToneD878CodeplugImporter
         cmd.Parameters.AddWithValue("$radioId", (object?)radioIdId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$scanList", (object?)scanListId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$groupList", (object?)groupListId ?? DBNull.Value);
+        var hasTone = !record.IsDigital && (record.CtcssEncodeHz is not null || record.CtcssDecodeHz is not null);
+        cmd.Parameters.AddWithValue("$toneMode", hasTone ? "CTCSS" : DBNull.Value);
+        cmd.Parameters.AddWithValue("$ctcss", hasTone ? (object?)record.CtcssEncodeHz ?? DBNull.Value : DBNull.Value);
+        cmd.Parameters.AddWithValue("$rxCtcss", hasTone ? (object?)record.CtcssDecodeHz ?? DBNull.Value : DBNull.Value);
     }
 
     // ---- Zones ----

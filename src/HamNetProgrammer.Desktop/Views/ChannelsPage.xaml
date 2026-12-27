@@ -21,7 +21,9 @@
             <Button x:Name="NewButton" Content="New Channel" Click="OnNewClicked"
                     ToolTipService.ToolTip="Create a blank channel not tied to any zone - add it to a zone afterwards via Add Existing Channel." />
             <TextBox x:Name="SearchBox" Width="260" PlaceholderText="Search by name or number..." TextChanged="OnSearchTextChanged" />
-            <CheckBox x:Name="OrphanedOnlyCheckBox" Content="Not in any zone" Checked="OnOrphanedFilterChanged" Unchecked="OnOrphanedFilterChanged" />
+            <CheckBox x:Name="AnalogueCheckBox" Content="Analogue" IsChecked="True" MinWidth="0" Click="OnFilterClicked" />
+            <CheckBox x:Name="DigitalCheckBox" Content="Digital" IsChecked="True" MinWidth="0" Click="OnFilterClicked" />
+            <CheckBox x:Name="OrphanedOnlyCheckBox" Content="Not in any zone" Click="OnFilterClicked" />
         </utils:WrapPanel>
 
         <Border Grid.Row="2" Background="#1a232c" CornerRadius="6">
@@ -36,6 +38,8 @@
                         <ColumnDefinition Width="50" />
                         <ColumnDefinition Width="180" />
                         <ColumnDefinition Width="90" />
+                        <ColumnDefinition Width="75" />
+                        <ColumnDefinition Width="75" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="60" />
                         <ColumnDefinition Width="220" />
@@ -44,10 +48,12 @@
                     <TextBlock Grid.Column="0" Text="#" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
                     <TextBlock Grid.Column="1" Text="Name" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
                     <TextBlock Grid.Column="2" Text="MHz" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
-                    <TextBlock Grid.Column="3" Text="Talkgroup" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
-                    <TextBlock Grid.Column="4" Text="CC/TS" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
-                    <TextBlock Grid.Column="5" Text="Zones" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
-                    <TextBlock Grid.Column="6" Text="" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="3" Text="Shift" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="4" Text="Type" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="5" Text="Talkgroup" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="6" Text="CC/TS" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="7" Text="Zones" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
+                    <TextBlock Grid.Column="8" Text="" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
                 </Grid>
 
                 <ListView x:Name="ChannelListView" Grid.Row="1" Padding="4" SelectionMode="None">
@@ -58,6 +64,8 @@
                                     <ColumnDefinition Width="50" />
                                     <ColumnDefinition Width="180" />
                                     <ColumnDefinition Width="90" />
+                                    <ColumnDefinition Width="75" />
+                                    <ColumnDefinition Width="75" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="60" />
                                     <ColumnDefinition Width="220" />
@@ -67,12 +75,14 @@
                                 <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" Foreground="#dce6ea"
                                            TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Name}" />
                                 <TextBlock Grid.Column="2" Text="{Binding FrequencyMHz}" FontFamily="Consolas" FontSize="12" Foreground="#dce6ea" />
-                                <TextBlock Grid.Column="3" Text="{Binding TalkGroup}" FontSize="12" Foreground="#8896a0"
+                                <TextBlock Grid.Column="3" Text="{Binding Shift}" FontFamily="Consolas" FontSize="12" Foreground="#dce6ea" />
+                                <TextBlock Grid.Column="4" Text="{Binding Type}" FontSize="12" Foreground="#dce6ea" />
+                                <TextBlock Grid.Column="5" Text="{Binding TalkGroup}" FontSize="12" Foreground="#8896a0"
                                            TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding TalkGroup}" />
-                                <TextBlock Grid.Column="4" Text="{Binding ColorCodeSlot}" FontFamily="Consolas" FontSize="12" Foreground="#dce6ea" />
-                                <TextBlock Grid.Column="5" Text="{Binding Zones}" FontSize="12" Foreground="{Binding ZonesColor}"
+                                <TextBlock Grid.Column="6" Text="{Binding ColorCodeSlot}" FontFamily="Consolas" FontSize="12" Foreground="#dce6ea" />
+                                <TextBlock Grid.Column="7" Text="{Binding Zones}" FontSize="12" Foreground="{Binding ZonesColor}"
                                            TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Zones}" />
-                                <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="6">
+                                <StackPanel Grid.Column="8" Orientation="Horizontal" Spacing="6">
                                     <Button Content="Edit" FontSize="11" Padding="8,3" Tag="{Binding ChannelId}" Click="OnEditClicked" />
                                     <Button Content="Delete" FontSize="11" Padding="8,3" Tag="{Binding}" Click="OnDeleteClicked" />
                                 </StackPanel>

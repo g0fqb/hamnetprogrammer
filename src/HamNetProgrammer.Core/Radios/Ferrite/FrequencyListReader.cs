@@ -143,7 +143,7 @@ public static class FrequencyListReader
     private static string TitleCase(string s) =>
         CultureInfo.InvariantCulture.TextInfo.ToTitleCase(s.Trim().ToLowerInvariant());
 
-    private static (string[] Header, List<string[]> Rows) ReadCsv(string path)
+    internal static (string[] Header, List<string[]> Rows) ReadCsv(string path)
     {
         string text;
         using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))

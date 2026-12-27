@@ -85,9 +85,11 @@
 
                 <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
                     <Button x:Name="NewChannelButton" Content="New Channel" Click="OnNewChannelClicked"
-                            ToolTipService.ToolTip="Create a new channel from a talkgroup, using this zone's frequency/colour-code/slot." />
+                            ToolTipService.ToolTip="Create a new analogue or DMR channel in this zone. A DMR one starts with the zone's frequency, colour code and slot." />
                     <Button x:Name="AddChannelButton" Content="Add Existing Channel" Click="OnAddChannelClicked"
                             ToolTipService.ToolTip="Add a channel that already exists elsewhere but isn't in this zone yet." />
+                    <Button x:Name="AddRepeatersButton" Content="Add Repeaters" Click="OnAddRepeatersClicked"
+                            ToolTipService.ToolTip="Find analogue and DMR repeaters near you and add them to this zone." />
                     <Button x:Name="MatchZonesButton" Content="Match Other Zones" Click="OnMatchZonesClicked"
                             ToolTipService.ToolTip="Add this zone's talkgroups to your other hotspots that carry the same set. Asks first, and never removes anything." />
                     <TextBlock x:Name="ChannelHintText" FontSize="11" Foreground="#8896a0" VerticalAlignment="Center"
@@ -106,6 +108,8 @@
                                 <ColumnDefinition Width="40" />
                                 <ColumnDefinition Width="160" />
                                 <ColumnDefinition Width="90" />
+                                <ColumnDefinition Width="75" />
+                                <ColumnDefinition Width="75" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="60" />
                                 <ColumnDefinition Width="190" />
@@ -113,9 +117,11 @@
                             <TextBlock Grid.Column="0" Text="#" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
                             <TextBlock Grid.Column="1" Text="Name" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
                             <TextBlock Grid.Column="2" Text="MHz" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="3" Text="Talkgroup" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="4" Text="CC/TS" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
-                            <TextBlock Grid.Column="5" Text="" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="3" Text="Shift" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="4" Text="Type" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="5" Text="Talkgroup" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="6" Text="CC/TS" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
+                            <TextBlock Grid.Column="7" Text="" FontSize="11" Foreground="#8896a0" FontWeight="SemiBold" />
                         </Grid>
 
                         <ListView x:Name="ChannelListView" Grid.Row="1" Padding="4" SelectionMode="None">
@@ -126,6 +132,8 @@
                                             <ColumnDefinition Width="40" />
                                             <ColumnDefinition Width="160" />
                                             <ColumnDefinition Width="90" />
+                                            <ColumnDefinition Width="75" />
+                                            <ColumnDefinition Width="75" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="60" />
                                             <ColumnDefinition Width="190" />
@@ -134,9 +142,11 @@
                                         <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" Foreground="#dce6ea"
                                                    TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Name}" />
                                         <TextBlock Grid.Column="2" Text="{Binding FrequencyMHz}" FontFamily="Consolas" FontSize="12" Foreground="#dce6ea" />
-                                        <TextBlock Grid.Column="3" Text="{Binding TalkGroup}" FontSize="12" Foreground="{Binding TalkGroupBrush}" />
-                                        <TextBlock Grid.Column="4" Text="{Binding ColorCodeSlot}" FontFamily="Consolas" FontSize="12" Foreground="#8896a0" />
-                                        <utils:WrapPanel Grid.Column="5" Spacing="4">
+                                        <TextBlock Grid.Column="3" Text="{Binding Shift}" FontFamily="Consolas" FontSize="12" Foreground="#dce6ea" />
+                                        <TextBlock Grid.Column="4" Text="{Binding Type}" FontSize="12" Foreground="#dce6ea" />
+                                        <TextBlock Grid.Column="5" Text="{Binding TalkGroup}" FontSize="12" Foreground="{Binding TalkGroupBrush}" />
+                                        <TextBlock Grid.Column="6" Text="{Binding ColorCodeSlot}" FontFamily="Consolas" FontSize="12" Foreground="#8896a0" />
+                                        <utils:WrapPanel Grid.Column="7" Spacing="4">
                                             <Button Content="Edit" FontSize="10" Padding="6,2" Tag="{Binding ChannelId}" Click="OnEditChannelClicked" />
                                             <Button Content="Up" FontSize="10" Padding="6,2" Tag="{Binding Position}" Click="OnMoveUpClicked" />
                                             <Button Content="Down" FontSize="10" Padding="6,2" Tag="{Binding Position}" Click="OnMoveDownClicked" />
