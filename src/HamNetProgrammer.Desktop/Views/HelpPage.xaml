@@ -69,8 +69,12 @@
                 <StackPanel Spacing="6">
                     <TextBlock Text="Scan Lists, Group Lists &amp; Roaming" FontSize="15" FontWeight="Bold" Foreground="#dce6ea" />
                     <TextBlock Foreground="#aabbc4" FontSize="13" TextWrapping="Wrap">
-                        Each is independently editable, the same way Zones are. Scan Lists also
-                        have their own priority-channel, look-back, dropout and dwell settings.
+                        A scan list is the channels the radio steps through when you press scan. A
+                        group list is the talkgroups you hear on a DMR channel. The app makes both
+                        from your zones and updates them each time you write to the radio, so to
+                        change one of those you edit the zone. You can also make your own lists.
+                        Scan Lists have their own priority-channel, look-back, dropout and dwell
+                        settings.
                     </TextBlock>
                 </StackPanel>
             </Border>
@@ -114,7 +118,9 @@
                         feature is off here, it's not written to the radio at all, rather than
                         written empty. "Sync Lists with Zones" automatically derives Scan/Group
                         Lists and Roaming Zones from your current zone membership on every write,
-                        instead of maintaining them by hand.
+                        instead of maintaining them by hand. The Scan Lists and Group Lists pages
+                        show which lists are made from a zone and which are your own. To stop a
+                        zone making a scan list, untick "Make a scan list" on the Zones page.
                     </TextBlock>
                 </StackPanel>
             </Border>

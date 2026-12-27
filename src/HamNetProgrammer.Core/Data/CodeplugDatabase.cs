@@ -219,6 +219,8 @@ public static class CodeplugDatabase
         ("TargetRadios", "TEXT NULL"),
         // The DMR network this zone's hotspot or repeater is on. NULL = not set, nothing filtered.
         ("Network", "TEXT NULL"),
+        // 0 = don't make a scan list from this zone (see ZoneMadeLists).
+        ("MakeScanList", "INTEGER NOT NULL DEFAULT 1"),
     ];
 
     private static readonly (string Column, string Definition)[] RadioSettingsMigrationColumns =

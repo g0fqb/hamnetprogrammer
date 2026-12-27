@@ -32,8 +32,10 @@
                     <ListView x:Name="ScanListListView" SelectionChanged="OnSelectionChanged" Padding="4">
                         <ListView.ItemTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding}" FontFamily="Consolas" Padding="8,6"
-                                           TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding}" />
+                                <StackPanel Padding="8,4" ToolTipService.ToolTip="{Binding Name}">
+                                    <TextBlock Text="{Binding Name}" FontFamily="Consolas" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Origin}" FontSize="10" Foreground="#6bb0b8" />
+                                </StackPanel>
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>
@@ -51,16 +53,18 @@
             <Grid Grid.Column="1">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+                <utils:WrapPanel Grid.Row="0" Spacing="8" Margin="0,0,0,8">
                     <Button x:Name="AddChannelButton" Content="Add Channel" Click="OnAddChannelClicked" />
                     <Button x:Name="SettingsButton" Content="Settings" Click="OnSettingsClicked"
                             ToolTipService.ToolTip="Priority channels, look-back, dropout and dwell timing, revert channel" />
-                </StackPanel>
+                </utils:WrapPanel>
+                <TextBlock Grid.Row="1" Margin="0,0,0,8" x:Name="OriginText" FontSize="12" Foreground="#aabbc4" TextWrapping="Wrap" VerticalAlignment="Center" />
 
-                <Border Grid.Row="1" Background="#1a232c" CornerRadius="6">
+                <Border Grid.Row="2" Background="#1a232c" CornerRadius="6">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -94,7 +98,7 @@
                                         <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12" Foreground="#dce6ea"
                                                    TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Name}" />
                                         <TextBlock Grid.Column="2" Text="{Binding FrequencyMHz}" FontFamily="Consolas" FontSize="12" Foreground="#dce6ea" />
-                                        <utils:WrapPanel Grid.Column="3" Spacing="4">
+                                        <utils:WrapPanel Grid.Column="3" Spacing="4" Visibility="{Binding EditVisibility}">
                                             <Button Content="Up" FontSize="10" Padding="6,2" Tag="{Binding Position}" Click="OnMoveUpClicked" />
                                             <Button Content="Down" FontSize="10" Padding="6,2" Tag="{Binding Position}" Click="OnMoveDownClicked" />
                                             <Button Content="Remove" FontSize="10" Padding="6,2" Tag="{Binding Position}" Click="OnRemoveChannelClicked" />

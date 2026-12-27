@@ -80,6 +80,7 @@
             <Grid Grid.Column="1">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
@@ -96,7 +97,10 @@
                                Text="Select a zone, then add/reorder/remove its channels." />
                 </StackPanel>
 
-                <Border Grid.Row="1" Background="#1a232c" CornerRadius="6">
+                <CheckBox x:Name="MakeScanListBox" Grid.Row="1" Content="Make a scan list" Click="OnMakeScanListClicked" Margin="0,0,0,8"
+                          ToolTipService.ToolTip="Makes a scan list with this zone's name and channels, and updates it each time you write to the radio. Untick it for zones you never scan, such as a hotspot where every channel is on one frequency." />
+
+                <Border Grid.Row="2" Background="#1a232c" CornerRadius="6">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />

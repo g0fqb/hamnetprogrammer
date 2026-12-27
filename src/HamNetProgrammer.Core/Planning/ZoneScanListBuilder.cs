@@ -25,7 +25,7 @@ public static class ZoneScanListBuilder
         var zones = new List<(long Id, string Name)>();
         using (var cmd = db.CreateCommand())
         {
-            cmd.CommandText = "SELECT Id, Name FROM Zones ORDER BY Name;";
+            cmd.CommandText = "SELECT Id, Name FROM Zones WHERE MakeScanList = 1 ORDER BY Name;";
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
                 zones.Add((reader.GetInt64(0), reader.GetString(1)));

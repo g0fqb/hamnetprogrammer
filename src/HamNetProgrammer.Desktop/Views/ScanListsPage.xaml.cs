@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using HamNetProgrammer.Core.Data;
+using HamNetProgrammer.Core.Planning;
 using HamNetProgrammer.Desktop.Utils;
 using Microsoft.Data.Sqlite;
 
@@ -8,7 +9,12 @@ namespace HamNetProgrammer.Desktop.Views;
 
 public sealed partial class ScanListsPage : Page
 {
-    public sealed record MemberRow(int Position, string Name, string FrequencyMHz);
+    public sealed record MemberRow(int Position, string Name, string FrequencyMHz, Visibility EditVisibility);
+
+    public sealed record ListRow(string Name, bool FromZone)
+    {
+        public string Origin => FromZone ? $"Made from zone {Name}" : "Your own list";
+    }
 
     public ScanListsPage()
     {
@@ -16,27 +22,29 @@ public sealed partial class ScanListsPage : Page
         LoadScanLists();
     }
 
-    private string? SelectedScanListName => ScanListListView.SelectedItem as string;
+    private string? SelectedScanListName => (ScanListListView.SelectedItem as ListRow)?.Name;
+    private bool SelectedIsFromZone => (ScanListListView.SelectedItem as ListRow)?.FromZone == true;
 
     private void LoadScanLists(string? selectName = null)
     {
         try
         {
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            var fromZones = ZoneMadeLists.ScanListNames(db);
             using var cmd = db.CreateCommand();
             cmd.CommandText = "SELECT Name FROM ScanLists ORDER BY Name;";
             using var reader = cmd.ExecuteReader();
 
-            var names = new List<string>();
+            var rows = new List<ListRow>();
             while (reader.Read())
-                names.Add(reader.GetString(0));
+                rows.Add(new ListRow(reader.GetString(0), fromZones.Contains(reader.GetString(0))));
 
-            ScanListListView.ItemsSource = names;
-            SummaryText.Text = $"{names.Count} scan lists ({AppPaths.CodeplugDbPath})";
+            ScanListListView.ItemsSource = rows;
+            SummaryText.Text = $"{rows.Count} scan lists ({AppPaths.CodeplugDbPath})";
 
-            if (names.Count > 0)
+            if (rows.Count > 0)
             {
-                var indexToSelect = selectName is not null ? names.IndexOf(selectName) : 0;
+                var indexToSelect = selectName is not null ? rows.FindIndex(r => r.Name == selectName) : 0;
                 ScanListListView.SelectedIndex = indexToSelect >= 0 ? indexToSelect : 0;
             }
             else
@@ -54,6 +62,11 @@ public sealed partial class ScanListsPage : Page
 
     private void LoadMembers()
     {
+        var own = SelectedScanListName is not null && !SelectedIsFromZone;
+        AddChannelButton.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
+        OriginText.Text = SelectedScanListName is null ? ""
+            : own ? "Your own list. The app doesn't change it when you write to the radio."
+            : $"Made from zone {SelectedScanListName}, and updated each time you write to the radio. To change it, edit the zone. If you don't want it, untick \"Make a scan list\" there.";
         if (SelectedScanListName is not { } name)
         {
             MemberListView.ItemsSource = null;
@@ -81,7 +94,8 @@ public sealed partial class ScanListsPage : Page
                 var position = reader.GetInt32(0);
                 var chName = reader.GetString(1);
                 var rxHz = reader.GetInt64(2);
-                rows.Add(new MemberRow(position, chName, (rxHz / 1_000_000.0).ToString("F5")));
+                rows.Add(new MemberRow(position, chName, (rxHz / 1_000_000.0).ToString("F5"),
+                    own ? Visibility.Visible : Visibility.Collapsed));
             }
 
             MemberListView.ItemsSource = rows;
@@ -108,6 +122,11 @@ public sealed partial class ScanListsPage : Page
         try
         {
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            if (ZoneMadeLists.ScanListNames(db).Contains(name.Trim()))
+            {
+                SummaryText.Text = $"The zone '{name.Trim()}' already makes a list with that name.";
+                return;
+            }
             using var cmd = db.CreateCommand();
             cmd.CommandText = "INSERT INTO ScanLists (Name) VALUES ($name);";
             cmd.Parameters.Add(new SqliteParameter("$name", name.Trim()));
@@ -123,6 +142,11 @@ public sealed partial class ScanListsPage : Page
     private async void OnRenameClicked(object sender, RoutedEventArgs e)
     {
         if (SelectedScanListName is not { } name) return;
+        if (SelectedIsFromZone)
+        {
+            await ZoneMadeListDialog.ShowForScanListAsync(this.XamlRoot, name);
+            return;
+        }
 
         var newName = await TextInputDialog.ShowAsync(this.XamlRoot, "Rename Scan List", "Scan list name", name);
         if (string.IsNullOrWhiteSpace(newName) || newName.Trim() == name) return;
@@ -130,6 +154,11 @@ public sealed partial class ScanListsPage : Page
         try
         {
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            if (ZoneMadeLists.ScanListNames(db).Contains(newName.Trim()))
+            {
+                SummaryText.Text = $"The zone '{newName.Trim()}' already makes a list with that name.";
+                return;
+            }
             using var cmd = db.CreateCommand();
             cmd.CommandText = "UPDATE ScanLists SET Name = $newName WHERE Name = $oldName;";
             cmd.Parameters.Add(new SqliteParameter("$newName", newName.Trim()));
@@ -146,6 +175,11 @@ public sealed partial class ScanListsPage : Page
     private async void OnDeleteClicked(object sender, RoutedEventArgs e)
     {
         if (SelectedScanListName is not { } name) return;
+        if (SelectedIsFromZone)
+        {
+            await ZoneMadeListDialog.ShowForScanListAsync(this.XamlRoot, name);
+            return;
+        }
 
         var dialog = new ContentDialog
         {
@@ -161,10 +195,7 @@ public sealed partial class ScanListsPage : Page
         try
         {
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
-            using var cmd = db.CreateCommand();
-            cmd.CommandText = "DELETE FROM ScanLists WHERE Name = $name;";
-            cmd.Parameters.Add(new SqliteParameter("$name", name));
-            cmd.ExecuteNonQuery();
+            ZoneMadeLists.DeleteScanList(db, name);
             LoadScanLists();
         }
         catch (Exception ex)
@@ -175,8 +206,12 @@ public sealed partial class ScanListsPage : Page
 
     private async void OnDeleteMultipleClicked(object sender, RoutedEventArgs e)
     {
-        var allNames = (ScanListListView.ItemsSource as IEnumerable<string>)?.ToList() ?? [];
-        if (allNames.Count == 0) return;
+        var allNames = (ScanListListView.ItemsSource as IEnumerable<ListRow>)?.Where(r => !r.FromZone).Select(r => r.Name).ToList() ?? [];
+        if (allNames.Count == 0)
+        {
+            await ZoneMadeListDialog.ShowNoneOfYourOwnAsync(this.XamlRoot);
+            return;
+        }
 
         var toDelete = await BulkDeleteDialog.ShowAsync(this.XamlRoot, "Delete Multiple Scan Lists", allNames);
         if (toDelete is null) return;
@@ -184,16 +219,7 @@ public sealed partial class ScanListsPage : Page
         try
         {
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
-            using var tx = db.BeginTransaction();
-            foreach (var name in toDelete)
-            {
-                using var cmd = db.CreateCommand();
-                cmd.Transaction = tx;
-                cmd.CommandText = "DELETE FROM ScanLists WHERE Name = $name;";
-                cmd.Parameters.Add(new SqliteParameter("$name", name));
-                cmd.ExecuteNonQuery();
-            }
-            tx.Commit();
+            foreach (var name in toDelete) ZoneMadeLists.DeleteScanList(db, name);
 
             LoadScanLists();
             SummaryText.Text = $"Deleted {toDelete.Count} scan list(s). " + SummaryText.Text;

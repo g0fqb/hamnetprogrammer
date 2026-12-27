@@ -12,7 +12,7 @@ namespace HamNetProgrammer.Desktop.Views;
 public sealed partial class ZonesPage : Page
 {
     public sealed record ChannelRow(long ChannelId, int Position, string Name, string FrequencyMHz, string Shift, string Type, string TalkGroup, string ColorCodeSlot, Brush TalkGroupBrush);
-    public sealed record ZoneRow(string Name, bool IsActive, string? TargetRadios, string TargetRadiosLabel, string? Network);
+    public sealed record ZoneRow(string Name, bool IsActive, string? TargetRadios, string TargetRadiosLabel, string? Network, bool MakeScanList);
 
     public ZonesPage()
     {
@@ -28,7 +28,7 @@ public sealed partial class ZonesPage : Page
         {
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
             using var cmd = db.CreateCommand();
-            cmd.CommandText = "SELECT Name, IsActive, TargetRadios, Network FROM Zones ORDER BY Name;";
+            cmd.CommandText = "SELECT Name, IsActive, TargetRadios, Network, MakeScanList FROM Zones ORDER BY Name;";
             using var reader = cmd.ExecuteReader();
 
             var rows = new List<ZoneRow>();
@@ -40,9 +40,10 @@ public sealed partial class ZonesPage : Page
                     : "all radios";
                 var network = reader.IsDBNull(3) ? null : reader.GetString(3);
                 if (network is not null) label += $" - {network}";
-                rows.Add(new ZoneRow(reader.GetString(0), reader.GetInt64(1) != 0, targetRadios, label, network));
+                rows.Add(new ZoneRow(reader.GetString(0), reader.GetInt64(1) != 0, targetRadios, label, network, reader.GetInt64(4) != 0));
             }
 
+            _syncIsOn = ZoneMadeLists.SyncIsOn(db);
             ZoneListView.ItemsSource = rows;
 
             using var countCmd = db.CreateCommand();
@@ -88,6 +89,24 @@ public sealed partial class ZonesPage : Page
         }
     }
 
+    private bool _syncIsOn;
+
+    private void OnMakeScanListClicked(object sender, RoutedEventArgs e)
+    {
+        if (SelectedZoneName is not { } zoneName) return;
+        var make = MakeScanListBox.IsChecked == true;
+        try
+        {
+            using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            ZoneMadeLists.SetMakeScanList(db, zoneName, make);
+            LoadZones(zoneName);
+        }
+        catch (Exception ex)
+        {
+            SummaryText.Text = $"Could not change the scan list: {ex.Message}";
+        }
+    }
+
     private void OnCheckAllClicked(object sender, RoutedEventArgs e) => SetAllZonesActive(true);
     private void OnUncheckAllClicked(object sender, RoutedEventArgs e) => SetAllZonesActive(false);
 
@@ -119,6 +138,9 @@ public sealed partial class ZonesPage : Page
     /// whether it actually worked short of counting rows by eye.</param>
     private void LoadChannels(string? actionResult = null)
     {
+        // Lists are only made from zones while Sync Lists is on, so the tick means nothing without it.
+        MakeScanListBox.Visibility = _syncIsOn && SelectedZoneName is not null ? Visibility.Visible : Visibility.Collapsed;
+        MakeScanListBox.IsChecked = (ZoneListView.SelectedItem as ZoneRow)?.MakeScanList;
         if (SelectedZoneName is not { } zoneName)
         {
             ChannelListView.ItemsSource = null;
@@ -218,6 +240,7 @@ public sealed partial class ZonesPage : Page
         try
         {
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            ZoneMadeLists.RenameWithZone(db, zoneName, newName.Trim());
             using var cmd = db.CreateCommand();
             cmd.CommandText = "UPDATE Zones SET Name = $newName WHERE Name = $oldName;";
             cmd.Parameters.Add(new SqliteParameter("$newName", newName.Trim()));

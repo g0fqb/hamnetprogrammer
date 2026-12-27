@@ -88,8 +88,8 @@ public sealed partial class ListsPage : Page
             "Applied automatically every time you click Write Codeplug to Radio, before the write " +
             "itself (for whichever of the above are enabled): regenerates each zone's Scan " +
             "List/Group List membership and talkgroup Roaming Zones from the zones' current " +
-            "channels, however those channels were added or created. Turn off if you've manually " +
-            "customized list membership and don't want it overwritten."));
+            "channels, however those channels were added or created. To stop just one zone making a scan " +
+            "list, untick \"Make a scan list\" on the Zones page. Your own lists are never changed."));
     }
 
     private void OnSaveClicked(object sender, RoutedEventArgs e)

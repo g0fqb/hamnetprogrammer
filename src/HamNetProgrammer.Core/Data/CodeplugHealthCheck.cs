@@ -83,7 +83,7 @@ public static class CodeplugHealthCheck
         cmd.CommandText = """
             SELECT z.Id, z.Name, sl.Id
             FROM Zones z JOIN ScanLists sl ON sl.Name = z.Name
-            WHERE z.IsActive = 1;
+            WHERE z.IsActive = 1 AND z.MakeScanList = 1;
             """;
         var pairs = new List<(long ZoneId, string Name, long ScanListId)>();
         using (var reader = cmd.ExecuteReader())
