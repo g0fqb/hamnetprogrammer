@@ -255,10 +255,34 @@ public static class CodeplugDatabase
         MigrateColumns(connection, "Zones", ZoneMigrationColumns);
         MigrateColumns(connection, "RadioSettings", RadioSettingsMigrationColumns);
         MigrateColumns(connection, "Contacts", ContactsMigrationColumns);
+        RepairScanListsOnce(connection);
         SeedContactSyncFingerprintIfUnset(connection);
         SeedZoneTargetRadiosIfUnset(connection);
         SeedRadioProfilesIfEmpty(connection);
         return connection;
+    }
+
+    // Up to 0.4.5 scan lists were written to and read from the wrong place in the AT-D878UV's record (see
+    // ScanListRecordCodec). Reading a radio programmed by other software gave one list with an unprintable
+    // name, and the timing defaults (0.5, 0.5, 0.1, 0.1) were far too short.
+    private static void RepairScanListsOnce(SqliteConnection connection)
+    {
+        using var version = connection.CreateCommand();
+        version.CommandText = "PRAGMA user_version;";
+        if (Convert.ToInt64(version.ExecuteScalar()) >= 1) return;
+
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            BEGIN;
+            UPDATE Channels SET ScanListId = NULL WHERE ScanListId IN
+                (SELECT Id FROM ScanLists WHERE Name GLOB '*[' || char(1) || '-' || char(31) || ']*');
+            DELETE FROM ScanLists WHERE Name GLOB '*[' || char(1) || '-' || char(31) || ']*';
+            UPDATE ScanLists SET LookBackTimeA = NULL, LookBackTimeB = NULL, DropoutDelayTime = NULL, DwellTime = NULL
+            WHERE LookBackTimeA = 0.5 AND LookBackTimeB = 0.5 AND DropoutDelayTime = 0.1 AND DwellTime = 0.1;
+            PRAGMA user_version = 1;
+            COMMIT;
+            """;
+        cmd.ExecuteNonQuery();
     }
 
     // One profile per known family, named after the family itself - matches the exact strings

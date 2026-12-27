@@ -143,7 +143,7 @@ explains how its layout was confirmed. Summary:
 |---|---|---|
 | Channel | 64 bytes | RX/TX freq (4-byte BCD each, 10Hz units, offset+sign encoded not literal TX freq), mode/power/bandwidth flags @8, CTCSS config @9-11, **fixed digital template `11 00 11 00 cf 09` @12-17 for digital channels** (not analog/custom-CTCSS fields as first assumed), ContactIndex (uint32 LE) @20, RadioIdIndex @24, ScanListIndex @27 (`0xFF`=none), GroupListIndex @28 (`0xFF`=none), ColorCode @32, TimeSlot bit0 of byte 33, Name (16 ASCII) @35, **through-mode/DMO-simplex bit1 of byte 52**, **byte 57 must be `0x00`, not `0xFF`** (see below) |
 | Zone membership | 512 bytes | up to 256 × uint16 LE flat channel indices, `0xFFFF` = unused; name is a *separate* region (`ZoneNames`), not part of this record |
-| Scan List | 144 bytes | priority-channel-select derived from which priorities are set (not independent), priority ch1/ch2 (uint16 LE), 4 timing bytes (`seconds*10`, range 0.1-5.0s), revert mode enum, Name (16 ASCII) @10, up to 50 member channel indices (uint16 LE) @26 |
+| Scan List | 144 bytes | byte 0 unused, priority-channel-select @1 (derived from which priorities are set), priority ch1/ch2 (uint16 LE) @2/@4, 4 timings (uint16 LE, `seconds*10`, range 0.1-5.0s) @6/8/10/12, revert mode enum @14, Name (16 ASCII) @15, up to 50 member channel indices (uint16 LE) @32. Versions up to 0.4.5 wrote a wrong layout (name @10, members @26) |
 | Talkgroup | 100 bytes | CallType @0, Name (35 ASCII) @1, DMR ID (3-byte BCD, **6-digit hardware ceiling**) @36 |
 | Radio ID | 32 bytes | DMR ID (4-byte BCD) @0, Callsign (26 ASCII) @5 |
 | Group List | 512 bytes | up to 64 member indices into the talkgroup list (uint32 LE) @0, `0xFFFFFFFF` = unused, Name (16 ASCII) @256 |

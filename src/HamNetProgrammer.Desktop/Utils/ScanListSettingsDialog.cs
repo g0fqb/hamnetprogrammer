@@ -43,10 +43,10 @@ public static class ScanListSettingsDialog
 
         long? priority1Id = reader.IsDBNull(0) ? null : reader.GetInt64(0);
         long? priority2Id = reader.IsDBNull(1) ? null : reader.GetInt64(1);
-        var lookBackA = reader.IsDBNull(2) ? 0.5 : reader.GetDouble(2);
-        var lookBackB = reader.IsDBNull(3) ? 0.5 : reader.GetDouble(3);
-        var dropout = reader.IsDBNull(4) ? 0.1 : reader.GetDouble(4);
-        var dwell = reader.IsDBNull(5) ? 0.1 : reader.GetDouble(5);
+        var lookBackA = reader.IsDBNull(2) ? ScanListRecord.DefaultLookBackTimeA : reader.GetDouble(2);
+        var lookBackB = reader.IsDBNull(3) ? ScanListRecord.DefaultLookBackTimeB : reader.GetDouble(3);
+        var dropout = reader.IsDBNull(4) ? ScanListRecord.DefaultDropoutDelayTime : reader.GetDouble(4);
+        var dwell = reader.IsDBNull(5) ? ScanListRecord.DefaultDwellTime : reader.GetDouble(5);
         var revertMode = reader.IsDBNull(6) || !Enum.TryParse<ScanListRevertMode>(reader.GetString(6), out var parsed)
             ? ScanListRevertMode.Selected
             : parsed;

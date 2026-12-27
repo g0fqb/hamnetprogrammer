@@ -507,10 +507,10 @@ public static class AnyToneD878CodeplugEncoder
             var name = reader.GetString(1);
             uint? priority1 = reader.IsDBNull(2) || excludedChannelIds.Contains(reader.GetInt64(9)) ? null : (uint)(reader.GetInt32(2) - 1);
             uint? priority2 = reader.IsDBNull(3) || excludedChannelIds.Contains(reader.GetInt64(10)) ? null : (uint)(reader.GetInt32(3) - 1);
-            var lookBackA = reader.IsDBNull(4) ? 0.5 : reader.GetDouble(4);
-            var lookBackB = reader.IsDBNull(5) ? 0.5 : reader.GetDouble(5);
-            var dropout = reader.IsDBNull(6) ? 0.1 : reader.GetDouble(6);
-            var dwell = reader.IsDBNull(7) ? 0.1 : reader.GetDouble(7);
+            var lookBackA = reader.IsDBNull(4) ? ScanListRecord.DefaultLookBackTimeA : reader.GetDouble(4);
+            var lookBackB = reader.IsDBNull(5) ? ScanListRecord.DefaultLookBackTimeB : reader.GetDouble(5);
+            var dropout = reader.IsDBNull(6) ? ScanListRecord.DefaultDropoutDelayTime : reader.GetDouble(6);
+            var dwell = reader.IsDBNull(7) ? ScanListRecord.DefaultDwellTime : reader.GetDouble(7);
             var revertMode = reader.IsDBNull(8) || !Enum.TryParse<ScanListRevertMode>(reader.GetString(8), out var parsedRevert)
                 ? ScanListRevertMode.Selected
                 : parsedRevert;
