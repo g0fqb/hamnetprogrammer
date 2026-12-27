@@ -87,6 +87,9 @@ public sealed partial class RadioSettingsPage : Page
         // moment you navigate away and back, with no warning. Same bug class already found and
         // fixed on RadioPage's port selection; this page just never got the same fix.
         this.NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
+        // Saved on each tick - the Save button is only for the radio's own settings.
+        MyRadiosPanel.Children.Add(MyRadiosPicker.Build(saved =>
+            MyRadiosStatus.Visibility = saved ? Visibility.Collapsed : Visibility.Visible));
         Load();
     }
 

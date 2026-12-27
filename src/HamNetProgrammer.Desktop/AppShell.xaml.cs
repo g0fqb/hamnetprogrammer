@@ -103,6 +103,7 @@ public class AppShell : Window
         };
         foreach (var item in menuItems)
             _navView.MenuItems.Add(item);
+        ShowRadioPages(MyRadios.Load());
 
         _contentFrame = new Frame();
 
@@ -321,9 +322,37 @@ public class AppShell : Window
         Icon = new FontIcon { Glyph = glyph },
     };
 
+    /// <summary>Shows the menu entries for these radios and hides the other extra radios' ones.</summary>
+    public void ShowRadioPages(IReadOnlySet<string> shown)
+    {
+        foreach (var item in _navView.MenuItems.OfType<NavigationViewItem>())
+            if (item.Tag is string tag && MyRadios.All.Any(r => r.Tag == tag))
+                item.Visibility = shown.Contains(tag) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     public void ShowMain()
     {
         _contentFrame.Navigate(typeof(ZonesPage));
+        if (!MyRadios.IsFirstRun) return;
+        if (_rootGrid.IsLoaded) _ = ShowWelcomeAsync();
+        else _rootGrid.Loaded += OnLoadedShowWelcome;
+    }
+
+    private void OnLoadedShowWelcome(object sender, RoutedEventArgs e)
+    {
+        _rootGrid.Loaded -= OnLoadedShowWelcome;
+        _ = ShowWelcomeAsync();
+    }
+
+    private async Task ShowWelcomeAsync()
+    {
+        try
+        {
+            if (!await WelcomeDialog.ShowAsync(_rootGrid.XamlRoot)) return;
+            _navView.SelectedItem = _navView.MenuItems.OfType<NavigationViewItem>().First(i => i.Tag is "radio");
+            NavigateTo("radio");
+        }
+        catch (Exception ex) { App.LogPublic($"Welcome screen failed:\n{ex}"); }
     }
 
     private void OnNavItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)

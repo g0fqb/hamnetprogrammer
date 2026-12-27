@@ -77,7 +77,7 @@ It **won't write to other AnyTone models** (the original AT-D878UV, AT-D868UV, A
 because they store some things differently and haven't been tested. If you have one, you can send in a
 read-only sample to help add support.
 
-It also has pages for a few other radios:
+It also has pages for a few other radios. Tick the ones you own under **My radios** in Settings:
 
 - **Uniden BC125AT / UBC125XLT scanner:** read and write its channel memories.
 - **TYT MD-380 / MD-390:** import a codeplug from the radio. No writing.

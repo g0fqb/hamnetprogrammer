@@ -117,7 +117,10 @@
 
             <Border Background="#1a232c" CornerRadius="8" Padding="16">
                 <StackPanel Spacing="6">
-                    <TextBlock Text="Radio Settings" FontSize="15" FontWeight="Bold" Foreground="#dce6ea" />
+                    <TextBlock Text="Settings" FontSize="15" FontWeight="Bold" Foreground="#dce6ea" />
+                    <TextBlock Foreground="#aabbc4" FontSize="13" TextWrapping="Wrap">
+                        <Run Text="My radios" FontWeight="SemiBold" Foreground="#dce6ea" /> adds pages to the menu for the other radios this app works with: the Uniden BC125AT / UBC125XLT scanner, TYT MD-380 / MD-390, ATS-Mini and Radtel RT-950 Pro. Tick the ones you own.
+                    </TextBlock>
                     <TextBlock Foreground="#aabbc4" FontSize="13" TextWrapping="Wrap">
                         GPS and APRS (Digital reporting via a DMR talkgroup). Most fields here are
                         written to the radio on the next Write Codeplug; any field labeled

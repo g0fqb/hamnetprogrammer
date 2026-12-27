@@ -40,6 +40,9 @@ public static class AppPaths
     /// <summary>This file existing means "Show details" was left ticked on the AnyTone page.</summary>
     public static string ShowLogTickedPath => EnsureParent(Path.Combine(DataRoot, "data", "show_log_ticked"));
 
+    /// <summary>Which extra radios' pages are in the menu - see MyRadios.</summary>
+    public static string MyRadiosPath => EnsureParent(Path.Combine(DataRoot, "data", "my_radios.txt"));
+
     /// <summary>Remembers which callsigns "Sync Reference Data" sends.</summary>
     public static string CallsignAreaPath => EnsureParent(Path.Combine(DataRoot, "data", "callsign_area.txt"));
 

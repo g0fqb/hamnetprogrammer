@@ -11,7 +11,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12" Margin="0,0,0,12">
-            <TextBlock Text="Radio Settings" FontSize="22" FontWeight="Bold" Foreground="#e0924a" VerticalAlignment="Center" />
+            <TextBlock Text="Settings" FontSize="22" FontWeight="Bold" Foreground="#e0924a" VerticalAlignment="Center" />
             <TextBlock x:Name="SummaryText" FontSize="12" Foreground="#8896a0" VerticalAlignment="Center" />
         </StackPanel>
 
@@ -22,13 +22,25 @@
             </Grid.RowDefinitions>
 
             <ScrollViewer Grid.Row="0">
-                <Border Background="#1a232c" CornerRadius="6" Padding="20" MaxWidth="640" HorizontalAlignment="Left">
-                    <StackPanel x:Name="FormPanel" Spacing="10" />
-                </Border>
+                <StackPanel Spacing="12" MaxWidth="640" HorizontalAlignment="Left">
+                    <Border Background="#1a232c" CornerRadius="6" Padding="20">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="My radios" FontSize="15" FontWeight="Bold" Foreground="#dce6ea" />
+                            <TextBlock FontSize="12" Foreground="#aabbc4" TextWrapping="Wrap"
+                                       Text="The AnyTone AT-D878UVII (Mark II) reads and writes in full, and its page is always in the menu. Tick any others you own to show their pages too. Unticking a radio hides its page but keeps anything you saved for it." />
+                            <StackPanel x:Name="MyRadiosPanel" />
+                            <TextBlock x:Name="MyRadiosStatus" FontSize="12" Foreground="#e0924a" TextWrapping="Wrap" Visibility="Collapsed"
+                                       Text="Your choice couldn't be saved, so it will only last until you close the app." />
+                        </StackPanel>
+                    </Border>
+                    <Border Background="#1a232c" CornerRadius="6" Padding="20">
+                        <StackPanel x:Name="FormPanel" Spacing="10" />
+                    </Border>
+                </StackPanel>
             </ScrollViewer>
 
             <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0">
-                <Button x:Name="SaveButton" Content="Save" Click="OnSaveClicked" Background="#e0924a" Foreground="#10161d" FontWeight="SemiBold" />
+                <Button x:Name="SaveButton" Content="Save Radio Settings" Click="OnSaveClicked" Background="#e0924a" Foreground="#10161d" FontWeight="SemiBold" />
                 <TextBlock x:Name="StatusText" FontSize="12" Foreground="#6bb0b8" VerticalAlignment="Center" />
             </StackPanel>
         </Grid>
