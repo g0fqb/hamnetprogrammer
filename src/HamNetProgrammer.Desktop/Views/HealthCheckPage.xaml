@@ -26,7 +26,7 @@
             <StackPanel Spacing="8">
                 <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
                            Text="If a hotspot won't decode anything from the radio (keys up, hotspot shows no RF activity), it's almost always a colour code or frequency mismatch - and it's silent, not an error, so there's nothing to spot in the log by eye. Import the hotspot's MMDVMHost log and this compares its configured colour code/frequency/DMR ID directly against whichever channel matches those frequencies in this codeplug." />
-                <Button x:Name="MmdvmImportButton" Content="Import MMDVM Log..." Click="OnImportMmdvmLogClicked" Background="#6bb0b8" Foreground="#10161d" FontWeight="SemiBold" />
+                <Button x:Name="MmdvmImportButton" Content="Import MMDVM Log" Click="OnImportMmdvmLogClicked" Background="#6bb0b8" Foreground="#10161d" FontWeight="SemiBold" />
             </StackPanel>
         </Border>
 

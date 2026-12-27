@@ -43,7 +43,7 @@
                     <Button x:Name="NewButton" Content="New" Click="OnNewClicked" ToolTipService.ToolTip="New group list" />
                     <Button x:Name="RenameButton" Content="Rename" Click="OnRenameClicked" ToolTipService.ToolTip="Rename selected group list" />
                     <Button x:Name="DeleteButton" Content="Delete" Click="OnDeleteClicked" ToolTipService.ToolTip="Delete selected group list" />
-                    <Button x:Name="DeleteMultipleButton" Content="Delete Multiple..." Click="OnDeleteMultipleClicked"
+                    <Button x:Name="DeleteMultipleButton" Content="Delete Multiple" Click="OnDeleteMultipleClicked"
                             ToolTipService.ToolTip="Pick several group lists to delete at once." />
                 </utils:WrapPanel>
             </Grid>

@@ -54,7 +54,7 @@ mirrors it region-for-region so a dump/backup/restore always matches what a writ
 | Talkgroup list | `0x02680000`, stride `0x40000` | banked, 10 banks × 1000 contacts × 100 bytes, see below |
 | Contact ID routing table | `0x04800000` | **D878UV II Plus-specific address** - see "Per-model quirks" below |
 | Group lists | `0x02980000` | 250 × 512 bytes, no used bitmap at all, see below |
-| Boot logo | `0x02ac0000` | 40960 bytes, 160×128 uncompressed RGB565 |
+| Boot logo | `0x02ac0000` | 40960 bytes, 160×128 uncompressed RGB565, high byte first, stored column by column (left to right, each from the top down). The radio keeps its own second copy at `0x02ae0000` |
 | Standby background images | `0x02b00000` / `0x02b80000` | 40960 bytes each |
 
 Everything between `0x02480000` and `0x02600000` that isn't named above (FiveTone/TwoTone tables,

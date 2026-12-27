@@ -43,7 +43,7 @@
                     <Button x:Name="NewButton" Content="New" Click="OnNewClicked" ToolTipService.ToolTip="New scan list" />
                     <Button x:Name="RenameButton" Content="Rename" Click="OnRenameClicked" ToolTipService.ToolTip="Rename selected scan list" />
                     <Button x:Name="DeleteButton" Content="Delete" Click="OnDeleteClicked" ToolTipService.ToolTip="Delete selected scan list" />
-                    <Button x:Name="DeleteMultipleButton" Content="Delete Multiple..." Click="OnDeleteMultipleClicked"
+                    <Button x:Name="DeleteMultipleButton" Content="Delete Multiple" Click="OnDeleteMultipleClicked"
                             ToolTipService.ToolTip="Pick several scan lists to delete at once." />
                 </utils:WrapPanel>
             </Grid>
@@ -55,8 +55,8 @@
                 </Grid.RowDefinitions>
 
                 <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
-                    <Button x:Name="AddChannelButton" Content="Add Channel..." Click="OnAddChannelClicked" />
-                    <Button x:Name="SettingsButton" Content="Settings..." Click="OnSettingsClicked"
+                    <Button x:Name="AddChannelButton" Content="Add Channel" Click="OnAddChannelClicked" />
+                    <Button x:Name="SettingsButton" Content="Settings" Click="OnSettingsClicked"
                             ToolTipService.ToolTip="Priority channels, look-back, dropout and dwell timing, revert channel" />
                 </StackPanel>
 

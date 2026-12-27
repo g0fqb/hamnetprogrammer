@@ -17,6 +17,8 @@ around the AnyTone AT-D878UVII, and keeps everything in one place on your own PC
 - **Writes an AT-D878UVII in about a minute and a half**, then reads everything back to check it.
 - **Backs up first, every time.** Each write starts with a full backup of the radio, so you can put it
   back as it was.
+- **Shows who's calling.** Sends the worldwide callsign list, so the radio shows names instead of numbers.
+- **Your own start-up picture.** Choose any picture, see how it will look, and send it to the radio.
 - **Matches your zones.** Add a talkgroup to one hotspot's zone and it offers to add it to the others.
 - **Up-to-date talkgroups.** Search the lists the networks publish, instead of typing numbers in.
 - **Keeps your lists in step.** Scan, group and roaming lists can follow your zones automatically.

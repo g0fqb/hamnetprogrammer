@@ -83,7 +83,7 @@ public static class RiskDisclaimerDialog
 
         var dialog = new ContentDialog
         {
-            Title = $"{Glyphs.IconAlert}  Confirm Write",
+            Title = DialogTitle.Warning("Confirm Write"),
             Content = panel,
             PrimaryButtonText = "Write",
             CloseButtonText = "Cancel",

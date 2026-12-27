@@ -139,6 +139,7 @@ public class AppShell : Window
             Margin = new Thickness(0, 6, 10, 0),
         };
         topRightButtons.Children.Add(BuildFollowUsButton());
+        topRightButtons.Children.Add(BuildSupportButton());
         contentWrapper.Children.Add(topRightButtons);
 
         // Nag banner, not a forced update - the backend keeps its API backwards compatible across
@@ -255,6 +256,26 @@ public class AppShell : Window
         _connectionDot.Fill = SettlingBrush;
         _connectionStatusText.Text = text;
     });
+
+    private static UIElement BuildSupportButton()
+    {
+        var amber = Microsoft.UI.ColorHelper.FromArgb(255, 0xff, 0xb7, 0x4d);
+        var btn = new Button
+        {
+            Content = Glyphs.Heart + " Support",
+            Padding = new Thickness(10, 4, 10, 4),
+            FontSize = 12,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(amber),
+            Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(40, 0xff, 0xb7, 0x4d)),
+            BorderBrush = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(100, 0xff, 0xb7, 0x4d)),
+            CornerRadius = new CornerRadius(14),
+        };
+        ToolTipService.SetToolTip(btn, "Opens PayPal in your browser");
+        btn.Click += async (_, _) => await Launcher.LaunchUriAsync(
+            new Uri("https://www.paypal.com/donate?business=g0fqb%40g0fqb.org&currency_code=GBP&item_name=HamNetProgrammer"));
+        return btn;
+    }
 
     // Cross-promotes the other tools in the "Ham Net" stable (PacketCluster/Ham Net Global,
     // SOARC Globe, etc.) via a shared Facebook group where the user posts updates on each -

@@ -59,14 +59,14 @@
                     </utils:WrapPanel.Resources>
                     <Button x:Name="NewZoneButton" Content="New" Click="OnNewZoneClicked" ToolTipService.ToolTip="New zone" />
                     <Button x:Name="RenameZoneButton" Content="Rename" Click="OnRenameZoneClicked" ToolTipService.ToolTip="Rename selected zone" />
-                    <Button x:Name="TargetRadiosButton" Content="Radios..." Click="OnTargetRadiosClicked"
+                    <Button x:Name="TargetRadiosButton" Content="Radios" Click="OnTargetRadiosClicked"
                             ToolTipService.ToolTip="Which radio(s) this zone (and its channels) get written to - untagged means all radios." />
-                    <Button x:Name="ZoneNetworkButton" Content="Network..." Click="OnZoneNetworkClicked"
+                    <Button x:Name="ZoneNetworkButton" Content="Network" Click="OnZoneNetworkClicked"
                             ToolTipService.ToolTip="Which DMR network this zone's hotspot is on, so only talkgroups that work there are offered." />
-                    <Button x:Name="ManageRadiosButton" Content="Manage Radios..." Click="OnManageRadiosClicked"
+                    <Button x:Name="ManageRadiosButton" Content="Manage Radios" Click="OnManageRadiosClicked"
                             ToolTipService.ToolTip="Add, rename, or delete named radios (e.g. a second physical AnyTone unit)." />
                     <Button x:Name="DeleteZoneButton" Content="Delete" Click="OnDeleteZoneClicked" ToolTipService.ToolTip="Delete selected zone" />
-                    <Button x:Name="DeleteMultipleButton" Content="Delete Multiple..." Click="OnDeleteMultipleClicked"
+                    <Button x:Name="DeleteMultipleButton" Content="Delete Multiple" Click="OnDeleteMultipleClicked"
                             ToolTipService.ToolTip="Pick several zones to delete at once - handy for clearing out zones merged in from a different radio." />
                 </utils:WrapPanel>
                 <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6" Margin="0,6,0,0">
@@ -84,11 +84,11 @@
                 </Grid.RowDefinitions>
 
                 <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
-                    <Button x:Name="NewChannelButton" Content="New Channel..." Click="OnNewChannelClicked"
+                    <Button x:Name="NewChannelButton" Content="New Channel" Click="OnNewChannelClicked"
                             ToolTipService.ToolTip="Create a new channel from a talkgroup, using this zone's frequency/colour-code/slot." />
-                    <Button x:Name="AddChannelButton" Content="Add Existing Channel..." Click="OnAddChannelClicked"
+                    <Button x:Name="AddChannelButton" Content="Add Existing Channel" Click="OnAddChannelClicked"
                             ToolTipService.ToolTip="Add a channel that already exists elsewhere but isn't in this zone yet." />
-                    <Button x:Name="MatchZonesButton" Content="Match Other Zones..." Click="OnMatchZonesClicked"
+                    <Button x:Name="MatchZonesButton" Content="Match Other Zones" Click="OnMatchZonesClicked"
                             ToolTipService.ToolTip="Add this zone's talkgroups to your other hotspots that carry the same set. Asks first, and never removes anything." />
                     <TextBlock x:Name="ChannelHintText" FontSize="11" Foreground="#8896a0" VerticalAlignment="Center"
                                Text="Select a zone, then add/reorder/remove its channels." />

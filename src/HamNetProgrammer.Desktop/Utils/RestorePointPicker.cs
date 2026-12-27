@@ -78,7 +78,7 @@ public static class RestorePointPicker
 
         var dialog = new ContentDialog
         {
-            Title = "Restore Codeplug From...",
+            Title = "Restore Codeplug From",
             Content = new StackPanel
             {
                 Spacing = 8,

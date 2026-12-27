@@ -36,7 +36,7 @@ public sealed partial class HealthCheckPage : Page
             var spares = DuplicateChannelCleaner.Find(db).Sum(g => g.Spare.Count);
             if (spares > 0)
             {
-                RemoveSparesButton.Content = spares == 1 ? "Remove 1 Spare Channel..." : $"Remove {spares} Spare Channels...";
+                RemoveSparesButton.Content = spares == 1 ? "Remove 1 Spare Channel" : $"Remove {spares} Spare Channels";
                 RemoveSparesButton.Visibility = Visibility.Visible;
             }
 

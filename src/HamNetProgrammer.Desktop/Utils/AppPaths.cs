@@ -47,6 +47,10 @@ public static class AppPaths
     public static string FerriteSettingsPath => EnsureParent(Path.Combine(DataRoot, "data", "ferrite_export.json"));
     public static string FerriteDownloadsDirectory => EnsureDirectory(Path.Combine(DataRoot, "data", "ferrite"));
 
+    /// <summary>Start-up pictures taken off the radio before a new one is sent, where the user can find them.</summary>
+    public static string StartupPicturesDirectory => EnsureDirectory(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "HamNetProgrammer", "Start-up pictures"));
+
     // Default export folder: somewhere the user will find it, not the app's data folder.
     public static string FerriteDefaultOutputDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "HamNetProgrammer", "RT-950 Pro");

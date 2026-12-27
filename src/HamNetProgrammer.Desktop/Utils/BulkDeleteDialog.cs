@@ -14,7 +14,13 @@ namespace HamNetProgrammer.Desktop.Utils;
 /// </summary>
 public static class BulkDeleteDialog
 {
-    public static async Task<List<string>?> ShowAsync(XamlRoot xamlRoot, string title, IReadOnlyList<string> itemNames)
+    public static async Task<List<string>?> ShowAsync(XamlRoot xamlRoot, string title, IReadOnlyList<string> itemNames) =>
+        (await ShowAsync(xamlRoot, title, itemNames, null, null))?.Names;
+
+    /// <param name="alsoText">An extra tick box under the list, off to begin with.</param>
+    /// <param name="alsoDetails">Shown under it once it's ticked.</param>
+    public static async Task<(List<string> Names, bool Also)?> ShowAsync(XamlRoot xamlRoot, string title,
+        IReadOnlyList<string> itemNames, string? alsoText, string? alsoDetails)
     {
         var checkboxes = itemNames.Select(name => new CheckBox { Content = name }).ToList();
         var listPanel = new StackPanel { Spacing = 4 };
@@ -39,6 +45,15 @@ public static class BulkDeleteDialog
         var panel = new StackPanel { Spacing = 10, MinWidth = 320 };
         panel.Children.Add(buttonRow);
         panel.Children.Add(scroller);
+        var alsoBox = new CheckBox { Content = alsoText };
+        if (alsoText is not null)
+        {
+            var details = new TextBlock { Text = alsoDetails ?? "", FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 440, Visibility = Visibility.Collapsed };
+            alsoBox.Checked += (_, _) => details.Visibility = Visibility.Visible;
+            alsoBox.Unchecked += (_, _) => details.Visibility = Visibility.Collapsed;
+            panel.Children.Add(alsoBox);
+            panel.Children.Add(details);
+        }
 
         var dialog = new ContentDialog
         {
@@ -53,6 +68,6 @@ public static class BulkDeleteDialog
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return null;
 
         var selected = checkboxes.Where(c => c.IsChecked == true).Select(c => (string)c.Content).ToList();
-        return selected.Count > 0 ? selected : null;
+        return selected.Count > 0 ? (selected, alsoBox.IsChecked == true) : null;
     }
 }

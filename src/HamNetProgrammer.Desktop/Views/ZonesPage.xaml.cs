@@ -378,12 +378,30 @@ public sealed partial class ZonesPage : Page
         var allNames = (ZoneListView.ItemsSource as IEnumerable<ZoneRow>)?.Select(r => r.Name).ToList() ?? [];
         if (allNames.Count == 0) return;
 
-        var toDelete = await BulkDeleteDialog.ShowAsync(this.XamlRoot, "Delete Multiple Zones", allNames);
-        if (toDelete is null) return;
+        if (await BulkDeleteDialog.ShowAsync(this.XamlRoot, "Delete Multiple Zones", allNames,
+                "Also delete their channels and lists",
+                "Anything still used by a zone you're keeping stays, and so do your talkgroups and contacts. A copy of your codeplug is saved first.")
+            is not var (toDelete, alsoChannels)) return;
 
         try
         {
             using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            if (alsoChannels)
+            {
+                var copyName = CodeplugCopy.Save(db, "zone_delete");
+                var channels = 0;
+                // Planned one at a time, so a channel shared by two of these zones goes with the second.
+                foreach (var name in toDelete)
+                {
+                    var plan = ZoneRemoval.Plan(db, GetZoneId(db, name));
+                    ZoneRemoval.Apply(db, plan);
+                    channels += plan.Channels.Count;
+                }
+                LoadZones();
+                SummaryText.Text = $"Deleted {toDelete.Count} zone(s) and {channels} channel(s). The codeplug as it was is saved as {copyName}. " + SummaryText.Text;
+                return;
+            }
+
             using var tx = db.BeginTransaction();
             foreach (var name in toDelete)
             {

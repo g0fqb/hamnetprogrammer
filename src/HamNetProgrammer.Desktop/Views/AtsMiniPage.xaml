@@ -40,8 +40,8 @@
                             <TextBlock Text="Memory File" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" />
                             <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
                                        Text="The radio's own text format: first line 9999, then slot,freq,band,mode,bfo. Opening a file replaces the list on the right but doesn't touch the radio until you write." />
-                            <Button x:Name="OpenFileButton" Content="Open File..." Click="OnOpenFileClicked" HorizontalAlignment="Stretch" />
-                            <Button x:Name="SaveFileButton" Content="Save File..." Click="OnSaveFileClicked" HorizontalAlignment="Stretch" />
+                            <Button x:Name="OpenFileButton" Content="Open File" Click="OnOpenFileClicked" HorizontalAlignment="Stretch" />
+                            <Button x:Name="SaveFileButton" Content="Save File" Click="OnSaveFileClicked" HorizontalAlignment="Stretch" />
                         </StackPanel>
                     </Border>
 

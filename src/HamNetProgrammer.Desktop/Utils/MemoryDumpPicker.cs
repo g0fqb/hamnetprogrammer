@@ -125,7 +125,7 @@ public static class MemoryDumpPicker
 
         var dialog = new ContentDialog
         {
-            Title = "Restore Radio Memory From...",
+            Title = "Restore Radio Memory From",
             Content = new StackPanel
             {
                 Spacing = 8,

@@ -41,7 +41,7 @@
                             <TextBlock x:Name="RepeaterFileText" FontSize="12" Foreground="#dce6ea" TextWrapping="Wrap" Text="No repeater list" />
                             <Button x:Name="DownloadRepeatersButton" Content="Download Latest List" Click="OnDownloadRepeatersClicked" HorizontalAlignment="Stretch" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button x:Name="BrowseRepeatersButton" Content="Use File..." Click="OnBrowseRepeatersClicked" />
+                                <Button x:Name="BrowseRepeatersButton" Content="Use File" Click="OnBrowseRepeatersClicked" />
                                 <Button x:Name="ClearRepeatersButton" Content="No Repeaters" Click="OnClearRepeatersClicked" />
                             </StackPanel>
                         </StackPanel>
@@ -84,7 +84,7 @@
                                 <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
                                            Text="UKAFG downloads (Active Mil, Squawker, Common, scanner exports). Each becomes a receive-only zone; edit the zone name in the row. Lists over a month old are flagged." />
                             </StackPanel>
-                            <Button x:Name="AddListsButton" Grid.Column="1" Content="Add Lists..." Click="OnAddListsClicked" VerticalAlignment="Top" />
+                            <Button x:Name="AddListsButton" Grid.Column="1" Content="Add Lists" Click="OnAddListsClicked" VerticalAlignment="Top" />
                             <Button x:Name="MoveUpButton" Grid.Column="2" Content="Up" Click="OnMoveUpClicked" VerticalAlignment="Top" />
                             <Button x:Name="MoveDownButton" Grid.Column="3" Content="Down" Click="OnMoveDownClicked" VerticalAlignment="Top" />
                             <Button x:Name="RemoveListButton" Grid.Column="4" Content="Remove" Click="OnRemoveListClicked" VerticalAlignment="Top" />
@@ -141,7 +141,7 @@
                             <TextBlock Text="Output Folder" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" />
                             <TextBlock x:Name="OutputFolderText" FontSize="12" Foreground="#dce6ea" TextWrapping="Wrap" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button x:Name="ChooseFolderButton" Content="Change..." Click="OnChooseFolderClicked" />
+                                <Button x:Name="ChooseFolderButton" Content="Change" Click="OnChooseFolderClicked" />
                                 <Button x:Name="OpenFolderButton" Content="Open Folder" Click="OnOpenFolderClicked" />
                             </StackPanel>
                         </StackPanel>

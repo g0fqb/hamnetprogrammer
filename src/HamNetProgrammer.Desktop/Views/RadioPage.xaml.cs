@@ -166,6 +166,7 @@ public sealed partial class RadioPage : Page
             RestoreRadioMemoryButton.IsEnabled = enabled && _connected;
             ReadCodeplugButton.IsEnabled = enabled && _connected;
             SyncReferenceDataButton.IsEnabled = enabled && _connected;
+            BootPictureButton.IsEnabled = enabled && _connected;
             ContributeSampleButton.IsEnabled = enabled && _connected;
             SendReportButton.IsEnabled = enabled && _lastDiagnosticsSession is not null;
             // Not gated on _lastWriteSessionFolder (this app session's own last write) - Restore
@@ -694,20 +695,23 @@ public sealed partial class RadioPage : Page
                     }
                 }
 
+                int zonesInCodeplug;
                 using (var zoneCountCmd = db.CreateCommand())
                 {
                     zoneCountCmd.CommandText = "SELECT COUNT(*), SUM(IsActive) FROM Zones;";
                     using var zoneCountReader = zoneCountCmd.ExecuteReader();
                     zoneCountReader.Read();
-                    var totalZones = zoneCountReader.GetInt32(0);
+                    var totalZones = zonesInCodeplug = zoneCountReader.GetInt32(0);
                     var activeZones = zoneCountReader.IsDBNull(1) ? 0 : zoneCountReader.GetInt32(1);
-                    LogDetail($"{activeZones}/{totalZones} zones active - only active zones are written.");
                     if (activeZones < totalZones) Log($"{totalZones - activeZones} zone(s) are switched off, so they won't be written.");
-                    auditLog.LogNote($"{activeZones}/{totalZones} zones active.");
                 }
 
                 var encodeWarnings = new List<string>();
                 var regions = AnyToneD878CodeplugEncoder.Build(db, encodeWarnings, includeTalkGroups: includeTalkGroups, writeRadioProfileName: radioProfileName);
+                // From what was actually encoded, so zones kept for another radio aren't counted.
+                var zonesSent = regions.FirstOrDefault(r => r.Name == "ZonesUsed")?.Data.Sum(b => System.Numerics.BitOperations.PopCount(b)) ?? 0;
+                Log($"Zones for this radio: {zonesSent} of the {zonesInCodeplug} in your codeplug.");
+                auditLog.LogNote($"{zonesSent}/{zonesInCodeplug} zones sent to this radio.");
                 var emptiedBanks = AnyToneD878CodeplugEncoder.BuildEmptiedChannelBanks(
                     DumpReader.Load(Path.Combine(sessionFolder, "baseline_before.bin"), Path.Combine(sessionFolder, "baseline_before.manifest.csv")), regions);
                 if (emptiedBanks.Count > 0)
@@ -1794,7 +1798,7 @@ public sealed partial class RadioPage : Page
 
         var confirmDialog = new ContentDialog
         {
-            Title = $"{Glyphs.IconAlert}  Restore Radio Memory",
+            Title = DialogTitle.Warning("Restore Radio Memory"),
             Content = panel,
             PrimaryButtonText = "Restore",
             CloseButtonText = "Cancel",
@@ -2135,16 +2139,14 @@ public sealed partial class RadioPage : Page
 
     private static string AreaDescription(CallsignArea area) => area switch
     {
-        CallsignArea.UkAndIreland => "the callsigns for the UK and Ireland",
         CallsignArea.Europe => "the callsigns for Europe",
         _ => "the worldwide list of callsigns",
     };
 
     private static string AreaDuration(CallsignArea area) => area switch
     {
-        CallsignArea.UkAndIreland => "about a minute",
         CallsignArea.Europe => "about 4 minutes",
-        _ => "about 10 minutes",
+        _ => "about 9 minutes",
     };
 
     private void SelectSavedCallsignArea()
@@ -2198,9 +2200,10 @@ public sealed partial class RadioPage : Page
         var area = SelectedCallsignArea;
         var confirm = new ContentDialog
         {
-            Title = $"{Glyphs.IconAlert}  Sync Reference Data",
+            Title = DialogTitle.Warning("Sync Reference Data"),
             Content = $"This writes your talkgroup list and {AreaDescription(area)} to the radio. It " +
                       $"takes {AreaDuration(area)}, and replaces the callsign list already on the radio. " +
+                      (area == CallsignArea.Europe ? "Callers from outside Europe will show only as a number. " : "") +
                       "There's no backup of that list first, but you can always send it again. " +
                       "Keep the radio connected and switched on until it finishes.",
             PrimaryButtonText = "Sync",

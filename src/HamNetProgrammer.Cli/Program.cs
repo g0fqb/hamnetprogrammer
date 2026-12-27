@@ -50,6 +50,9 @@ if (args.Length > 0 && args[0].Equals("simulate-restore", StringComparison.Ordin
 if (args.Length > 0 && args[0].Equals("simulate-restore-memory", StringComparison.OrdinalIgnoreCase))
     return RunSimulateRestoreMemory(args.Skip(1).ToArray());
 
+if (args.Length > 0 && args[0].Equals("simulate-boot-picture", StringComparison.OrdinalIgnoreCase))
+    return RunSimulateBootPicture(args[1..]);
+
 if (args.Length > 0 && args[0].Equals("simulate-sync", StringComparison.OrdinalIgnoreCase))
     return RunSimulateSync(args.Skip(1).ToArray());
 
@@ -1861,6 +1864,66 @@ static int RunEncode(string[] encodeArgs)
     return 0;
 }
 
+// Checks the start-up picture format against a real backup, then writes one to a simulated radio. Touches no hardware.
+static int RunSimulateBootPicture(string[] simArgs)
+{
+    if (simArgs.Length < 1)
+    {
+        Console.WriteLine("Usage: HamNetProgrammer.Cli simulate-boot-picture <backup.bin>");
+        return 1;
+    }
+
+    var ok = true;
+    void Check(string what, bool good)
+    {
+        ok &= good;
+        Console.WriteLine($"{(good ? "PASS" : "FAIL")}  {what}");
+    }
+
+    var dump = DumpReader.Load(simArgs[0], Path.ChangeExtension(simArgs[0], null) + ".manifest.csv");
+    var stored = dump.GetRegion("BootLogo").ToArray();
+    Check("the radio's own picture is unchanged by decoding and encoding it", BootPicture.Encode(BootPicture.Decode(stored)).SequenceEqual(stored));
+
+    var bgra = new byte[BootPicture.Width * BootPicture.Height * 4];
+    bgra[(1 * BootPicture.Width + 2) * 4 + 2] = 255; // one red dot, 2 across and 1 down
+    var dot = BootPicture.Encode(bgra);
+    var at = (2 * BootPicture.Height + 1) * 2;
+    Check("a red dot lands in the right place", dot[at] == 0xF8 && dot[at + 1] == 0 && dot.Count(b => b != 0) == 1);
+
+    var flash = SimulatedD878Flash.FromDump(dump);
+    // Something in the blocks either side that must survive.
+    byte[] marker = Enumerable.Range(1, 16).Select(i => (byte)i).ToArray();
+    uint[] others = [BootPicture.Address - 0x10, BootPicture.Address + 0x40000];
+    foreach (var address in others) flash.Write(address, marker);
+    flash.EndSession();
+    var before = dump.RegionNames.Where(n => n != "BootLogo").ToDictionary(n => n, n => flash.Read(dump.GetRegionAddress(n), dump.GetRegion(n).Length));
+
+    foreach (var picture in new[] { stored, dot, stored })
+    {
+        var plan = BootPicture.BuildPlan(picture, flash.Read);
+        plan.Send(flash.Write);
+        flash.EndSession();
+        Check($"picture written and read back ({plan.TotalBytes:N0} bytes, {plan.Blocks.Count} block)",
+            plan.Verify(flash.Read).Count == 0 && flash.Read(BootPicture.Address, BootPicture.Length).SequenceEqual(picture));
+    }
+    Check("neighbouring data survives", others.All(a => flash.Read(a, 16).SequenceEqual(marker)));
+    Check("nothing else in the radio changed", before.All(b => flash.Read(dump.GetRegionAddress(b.Key), b.Value.Length).SequenceEqual(b.Value)));
+    Check("this radio is set to show its picture", BootPicture.IsShownAtStartup(flash.Read));
+
+    // The radio's own second copy is fine to lose; anything else in the block must stop the write.
+    bool Refused(uint address)
+    {
+        var other = SimulatedD878Flash.FromDump(dump);
+        other.Write(address, marker);
+        other.EndSession();
+        try { BootPicture.BuildPlan(dot, other.Read); return false; }
+        catch (InvalidOperationException) { return true; }
+    }
+    Check("the radio's second copy and markers don't stop the write", new uint[] { 0x1FFF0, 0x20000, 0x3FFF0 }.All(o => !Refused(BootPicture.Address + o)));
+    Check("unknown data in the block stops the write", new uint[] { 0xA000, 0x1FFE0, 0x2A000, 0x3FFE0 }.All(o => Refused(BootPicture.Address + o)));
+    return ok ? 0 : 1;
+}
+
 // Runs a worldwide sync and then each smaller one over the top of it on a simulated radio. Touches no hardware.
 static int RunSimulateSync(string[] simArgs)
 {
@@ -1875,7 +1938,7 @@ static int RunSimulateSync(string[] simArgs)
     var users = RadioIdLookup.ReadAll(simArgs[1]);
     var flash = new SimulatedD878Flash();
     var ok = true;
-    foreach (var area in new[] { CallsignArea.Worldwide, CallsignArea.Europe, CallsignArea.UkAndIreland })
+    foreach (var area in new[] { CallsignArea.Worldwide, CallsignArea.Europe })
     {
         var chosen = users.Where(u => ReferenceDataPlan.IsInArea(u.DmrId, area))
             .Select(u => new CallsignDbUser(u.DmrId, u.Callsign, u.Name, u.City, u.State, u.Country)).ToList();

@@ -157,13 +157,21 @@
                             <StackPanel Spacing="8">
                                 <TextBlock Text="Sync reference data" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" />
                                 <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
-                                           Text="Sends your talkgroup list, and the callsigns and names the radio shows when someone you haven't added is talking. A shorter list is much quicker to send. Run it every few weeks, not after every small edit." />
+                                           Text="Sends your talkgroup list, and the callsigns and names the radio shows when someone you haven't added is talking. It replaces the list already on the radio. Run it every few weeks, not after every small edit." />
                                 <ComboBox x:Name="CallsignAreaComboBox" Header="Callsigns to include" SelectionChanged="OnCallsignAreaChanged">
-                                    <ComboBoxItem Content="Worldwide (about 10 minutes)" Tag="Worldwide" />
-                                    <ComboBoxItem Content="Europe (about 4 minutes)" Tag="Europe" />
-                                    <ComboBoxItem Content="UK and Ireland (about 1 minute)" Tag="UkAndIreland" />
+                                    <ComboBoxItem Content="Worldwide (about 9 minutes)" Tag="Worldwide" />
+                                    <ComboBoxItem Content="Europe only (about 4 minutes)" Tag="Europe" />
                                 </ComboBox>
                                 <Button x:Name="SyncReferenceDataButton" Content="Sync Reference Data" Click="OnSyncReferenceDataClicked" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="#1a232c" CornerRadius="6" Padding="14,10">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="Start-up picture" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" />
+                                <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
+                                           Text="Puts your own picture on the screen while the radio starts. You see how it will look first, and the old picture is saved so you can put it back." />
+                                <Button x:Name="BootPictureButton" Content="Change Start-up Picture" Click="OnBootPictureClicked" />
                             </StackPanel>
                         </Border>
                     </StackPanel>

@@ -4,7 +4,7 @@ namespace HamNetProgrammer.Core.Radios.AnyTone;
 
 /// <summary>Which people go into the radio's callsign list. Nearly all of a sync's time is spent
 /// sending this list at about 35KB a second, so a shorter list is the only thing that makes it quick.</summary>
-public enum CallsignArea { Worldwide, Europe, UkAndIreland }
+public enum CallsignArea { Worldwide, Europe }
 
 /// <summary>
 /// Plans "Sync Reference Data" (talkgroup list + callsign list) as one programming session, then one
@@ -25,7 +25,6 @@ public sealed class ReferenceDataPlan
     {
         // The first three digits are the country code; those starting with 2 are Europe.
         CallsignArea.Europe => dmrId / 1_000_000 == 2,
-        CallsignArea.UkAndIreland => dmrId / 10_000 is >= 234 and <= 237 or 272,
         _ => true,
     };
 

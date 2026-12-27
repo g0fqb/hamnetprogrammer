@@ -17,7 +17,7 @@
         </StackPanel>
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
-            <Button x:Name="NewButton" Content="New Radio ID..." Click="OnNewClicked"
+            <Button x:Name="NewButton" Content="New Radio ID" Click="OnNewClicked"
                     ToolTipService.ToolTip="Add a callsign + DMR ID, either typed in or looked up from radioid.net" />
         </StackPanel>
 

@@ -77,7 +77,7 @@ writes and checks one section at a time.
 Both restores work the same way (`OnePassRestore`): only the flash blocks that differ from the backup
 are sent, in one session where they fit, and then checked. The radio's call-routing table isn't in the
 backups, so it is rebuilt from the backup's talkgroup list. Try changes without a radio first, using the
-CLI's `simulate-fast-write`, `simulate-restore`, `simulate-restore-memory` and `simulate-sync`.
+CLI's `simulate-fast-write`, `simulate-restore`, `simulate-restore-memory`, `simulate-sync` and `simulate-boot-picture`.
 
 GPS Mode, APRS Sending Text and GPS Template Text are saved but not written to the radio, because
 their addresses haven't been confirmed.
@@ -91,6 +91,6 @@ their addresses haven't been confirmed.
 5. ~~Write path to real hardware~~
 6. ~~WinUI3 front end~~
 7. ~~Digital Contacts (shared talkgroup backend)~~
-8. Remaining CPS-parity settings categories (Digital/VOX, Key Func/Hot Key, boot logo)
+8. Remaining CPS-parity settings categories (Digital/VOX, Key Func/Hot Key)
 9. Real read/write support for a second radio family (MD-380-family codeplug decode, building on
    the proven DFU transport)

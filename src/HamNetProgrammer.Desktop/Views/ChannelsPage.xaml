@@ -18,7 +18,7 @@
         </StackPanel>
 
         <utils:WrapPanel Grid.Row="1" Spacing="8" Margin="0,0,0,10">
-            <Button x:Name="NewButton" Content="New Channel..." Click="OnNewClicked"
+            <Button x:Name="NewButton" Content="New Channel" Click="OnNewClicked"
                     ToolTipService.ToolTip="Create a blank channel not tied to any zone - add it to a zone afterwards via Add Existing Channel." />
             <TextBox x:Name="SearchBox" Width="260" PlaceholderText="Search by name or number..." TextChanged="OnSearchTextChanged" />
             <CheckBox x:Name="OrphanedOnlyCheckBox" Content="Not in any zone" Checked="OnOrphanedFilterChanged" Unchecked="OnOrphanedFilterChanged" />

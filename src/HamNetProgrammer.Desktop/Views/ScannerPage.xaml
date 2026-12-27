@@ -32,7 +32,7 @@
                                 <Button x:Name="ConnectButton" Content="Connect" Click="OnConnectClicked" Background="#e0924a" Foreground="#10161d" FontWeight="SemiBold" />
                                 <Button x:Name="DisconnectButton" Content="Disconnect" Click="OnDisconnectClicked" IsEnabled="False" />
                             </StackPanel>
-                            <Button x:Name="SettingsButton" Content="Scanner Settings..." Click="OnSettingsClicked" IsEnabled="False" HorizontalAlignment="Stretch" />
+                            <Button x:Name="SettingsButton" Content="Scanner Settings" Click="OnSettingsClicked" IsEnabled="False" HorizontalAlignment="Stretch" />
                             <Button x:Name="ReadFromScannerButton" Content="Read Channels from Scanner" Click="OnReadFromScannerClicked" IsEnabled="False" HorizontalAlignment="Stretch"
                                     ToolTipService.ToolTip="Reads all 500 channel slots and replaces the Radio panel with what's actually programmed right now - do this first if you're editing an existing setup rather than starting from a blank radio." />
                             <TextBlock FontSize="11" Foreground="#8896a0" TextWrapping="Wrap"
@@ -45,7 +45,7 @@
                             <TextBlock Text="Local Library" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" />
                             <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
                                        Text="A UKAFG export usually covers a wide area - most of it won't be receivable wherever you actually are. Import into this persistent local cache first, search it down to what's relevant over on the right, then send just that to the radio panel and write when ready." />
-                            <Button x:Name="ImportToLibraryButton" Content="Import UKAFG CSV to Library..." Click="OnImportToLibraryClicked" HorizontalAlignment="Stretch" />
+                            <Button x:Name="ImportToLibraryButton" Content="Import UKAFG CSV to Library" Click="OnImportToLibraryClicked" HorizontalAlignment="Stretch" />
                             <TextBlock x:Name="LibraryCountText" FontSize="11" Foreground="#8896a0" />
                         </StackPanel>
                     </Border>
@@ -168,7 +168,7 @@
                             <ComboBox x:Name="BankPresetComboBox" HorizontalAlignment="Stretch" PlaceholderText="Select preset..." DisplayMemberPath="Name" />
                             <Button x:Name="LoadPresetButton" Content="Load into Bank" Click="OnLoadPresetClicked" HorizontalAlignment="Stretch"
                                     ToolTipService.ToolTip="Replaces the Bank number above entirely with this preset's saved channels." />
-                            <Button x:Name="SaveBankAsPresetButton" Content="Save Bank as Preset..." Click="OnSaveBankAsPresetClicked" HorizontalAlignment="Stretch"
+                            <Button x:Name="SaveBankAsPresetButton" Content="Save Bank as Preset" Click="OnSaveBankAsPresetClicked" HorizontalAlignment="Stretch"
                                     ToolTipService.ToolTip="Saves everything currently in the Bank number above as a reusable named preset - e.g. save 'Coningsby' now, load it back into any bank next time you're there." />
                             <Button x:Name="DeletePresetButton" Content="Delete Preset" Click="OnDeletePresetClicked" HorizontalAlignment="Stretch" />
 
