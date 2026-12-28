@@ -63,12 +63,11 @@ Your codeplug stays on your PC. The app uses:
   directly. The server also looks up callsigns and DMR IDs, and tells the app when there is a new version.
 - **radioid.net** for the worldwide callsign list.
 - **ukrepeater.net** for UK repeaters, in Add Repeaters on the Zones page and on the RT-950 Pro page.
+- **Ofcom's public licence register** for local business radio, with Get Local Business List on the Scanner page.
+  It is about 54 MB, only the entries near you are kept, and your location stays on your PC.
 
 If you press **Send Diagnostic Report** or **Contribute Memory Sample**, the file goes through the server
 to the author by email, and it includes a copy of what was in your radio.
-
-- **Ofcom's public licence register** for local business radio, with Get Local Business List on the Scanner page.
-  It is about 54 MB, only the entries near you are kept, and your location stays on your PC.
 
 **Airband and other scanner lists aren't included.** You can import your own, such as the lists UKAFG
 provides, on the Scanner and RT-950 Pro pages. For military frequencies, go to
@@ -85,7 +84,8 @@ read-only sample to help add support.
 
 It also has pages for a few other radios. Tick the ones you own under **My radios** in Settings:
 
-- **Uniden BC125AT / UBC125XLT scanner:** read and write its channel memories.
+- **Uniden BC125AT / UBC125XLT scanner:** read and write its channel memories. **Suggest for Me** fills it with
+  nearby airfields, military aircraft and local businesses from the lists you import.
 - **TYT MD-380 / MD-390:** import a codeplug from the radio. No writing.
 - **ATS-Mini receiver**, with H.J. Berndt's firmware only: read and write its memories.
 - **Radtel RT-950 Pro**, with Ferrite firmware only: make a file for Ferrite Console to load.
