@@ -159,7 +159,7 @@ public sealed partial class ZonesPage : Page
 
             using var cmd = db.CreateCommand();
             cmd.CommandText = """
-                SELECT zc.Position, c.Id, c.Name, c.RxFrequencyHz, ct.Name AS TalkGroup, c.ColorCode, c.TimeSlot, c.TxFrequencyHz, c.Mode
+                SELECT zc.Position, c.Id, c.Name, c.RxFrequencyHz, ct.Name AS TalkGroup, c.ColorCode, c.TimeSlot, c.TxFrequencyHz, c.Mode, c.RxOnly
                 FROM Zones z
                 JOIN ZoneChannels zc ON zc.ZoneId = z.Id
                 JOIN Channels c ON c.Id = zc.ChannelId
@@ -185,7 +185,7 @@ public sealed partial class ZonesPage : Page
                 if (hasProblem) talkGroup += $" ({reason})";
                 var isDigital = reader.GetString(8) == "Digital";
                 rows.Add(new ChannelRow(channelId, position, name, (rxHz / 1_000_000.0).ToString("F5"),
-                    ChannelTypeFields.Shift(rxHz / 1e6, reader.GetInt64(7) / 1e6) ?? "-", isDigital ? "Digital" : "Analogue",
+                    reader.GetInt64(9) != 0 ? "Rx only" : ChannelTypeFields.Shift(rxHz / 1e6, reader.GetInt64(7) / 1e6) ?? "-", isDigital ? "Digital" : "Analogue",
                     isDigital ? talkGroup : "-", isDigital ? $"{colorCode}/{timeSlot}" : "-", hasProblem ? problemBrush : normalBrush));
             }
 
@@ -513,6 +513,27 @@ public sealed partial class ZonesPage : Page
         catch (Exception ex)
         {
             SummaryText.Text = $"Could not add repeaters: {ex.Message}";
+        }
+    }
+
+    private async void OnAddMyFrequenciesClicked(object sender, RoutedEventArgs e)
+    {
+        if (SelectedZoneName is not { } zoneName) return;
+
+        try
+        {
+            using var db = CodeplugDatabase.OpenOrCreate(AppPaths.CodeplugDbPath);
+            var zoneId = GetZoneId(db, zoneName);
+            var picked = await AddMyFrequenciesDialog.ShowAsync(this.XamlRoot, db, zoneId, zoneName);
+            if (picked is null || picked.Count == 0) return;
+
+            var (created, reused) = MyFrequencyZones.AddToZone(db, zoneId, picked);
+            LoadZones(zoneName);
+            LoadChannels($"Added {created + reused} receive-only channel(s)" + (reused > 0 ? $", {reused} of them already in your channel list." : "."));
+        }
+        catch (Exception ex)
+        {
+            SummaryText.Text = $"Could not add your frequencies: {ex.Message}";
         }
     }
 

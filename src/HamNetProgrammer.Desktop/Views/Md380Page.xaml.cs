@@ -40,6 +40,7 @@ public sealed partial class Md380Page : Page
     {
         this.InitializeComponent();
         this.NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
+        RadioActivity.Changed += OnRadioActivityChanged; // the page is cached for the app's lifetime
         _uiQueue = DispatcherQueue.GetForCurrentThread();
         RefreshDeviceStatus();
     }
@@ -63,7 +64,7 @@ public sealed partial class Md380Page : Page
     {
         _uiQueue.TryEnqueue(() =>
         {
-            var enabled = !_operationInProgress;
+            var enabled = !_operationInProgress && !RadioActivity.IsOther(RadioName);
             RefreshButton.IsEnabled = enabled;
             ReadCodeplugButton.IsEnabled = enabled && _deviceDetected;
         });
@@ -78,8 +79,26 @@ public sealed partial class Md380Page : Page
         });
     }
 
+    private const string RadioName = "MD-380";
+    private bool _waitingForOther;
+
+    private void OnRadioActivityChanged()
+    {
+        UpdateButtonStates();
+        var waiting = RadioActivity.IsOther(RadioName);
+        if (waiting == _waitingForOther) return;
+        _waitingForOther = waiting;
+        var text = waiting ? RadioActivity.WaitingText : "";
+        _uiQueue.TryEnqueue(() =>
+        {
+            OperationStatusText.Text = text;
+            OperationStatusText.Foreground = NeutralStatusBrush;
+        });
+    }
+
     private void SetBusy(bool busy, string status = "")
     {
+        RadioActivity.Set(RadioName, busy);
         _operationInProgress = busy;
         UpdateButtonStates();
         _uiQueue.TryEnqueue(() =>
@@ -125,7 +144,7 @@ public sealed partial class Md380Page : Page
             ConnectionDot.Fill = connected ? ConnectedBrush : NotConnectedBrush;
             ConnectionStatusText.Text = text;
         });
-        AppShell.ActiveInstance?.SetConnectionStatus(connected, text);
+        AppShell.ActiveInstance?.SetConnectionStatus(RadioName, connected, text);
     }
 
     private async void OnReadCodeplugClicked(object sender, RoutedEventArgs e)

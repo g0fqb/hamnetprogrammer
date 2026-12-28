@@ -281,7 +281,7 @@ public static class AnyToneD878CodeplugEncoder
         cmd.CommandText = """
             SELECT ChannelNumber, Name, Mode, RxFrequencyHz, TxFrequencyHz, Bandwidth, Power,
                    ColorCode, TimeSlot, ContactId, RadioIdId, ScanListId, GroupListId,
-                   ExtraAttributesJson, Id, ToneMode, CtcssHz, RxCtcssHz
+                   ExtraAttributesJson, Id, ToneMode, CtcssHz, RxCtcssHz, RxOnly
             FROM Channels;
             """;
         using var reader = cmd.ExecuteReader();
@@ -343,7 +343,8 @@ public static class AnyToneD878CodeplugEncoder
                 Name: channelName,
                 CtcssEncodeHz: Tone(16),
                 CtcssDecodeHz: Tone(17),
-                ThroughMode: IsDmoSimplex(reader.IsDBNull(13) ? null : reader.GetString(13)));
+                ThroughMode: IsDmoSimplex(reader.IsDBNull(13) ? null : reader.GetString(13)),
+                RxOnly: reader.GetInt64(18) != 0);
 
             ChannelRecordCodec.Encode(record).CopyTo(buffer, slot * 64);
 

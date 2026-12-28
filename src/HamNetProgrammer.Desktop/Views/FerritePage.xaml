@@ -52,6 +52,11 @@
                             <TextBlock Text="Also include" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" />
                             <CheckBox x:Name="SimplexCheck" Content="Simplex (S20-S23, SU20-SU23, ISS, APRS)" IsChecked="True" />
                             <CheckBox x:Name="PmrCheck" Content="PMR446 (receive only)" IsChecked="True" />
+                            <CheckBox x:Name="MineCheck" Content="My frequencies from the Scanner page (receive only)" IsChecked="True" />
+                            <CheckBox x:Name="SuggestedCheck">
+                                <TextBlock Text="Nearby airfields, aircraft and local businesses from the Scanner page's library (receive only)" TextWrapping="Wrap" />
+                            </CheckBox>
+                            <NumberBox x:Name="AirfieldMilesBox" Header="Airfields within (miles)" Minimum="5" Maximum="500" SmallChange="5" Value="60" SpinButtonPlacementMode="Inline" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -82,7 +87,7 @@
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Scanner Frequency Lists" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" />
                                 <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
-                                           Text="UKAFG downloads (Active Mil, Squawker, Common, scanner exports). Each becomes a receive-only zone; edit the zone name in the row. Lists over a month old are flagged." />
+                                           Text="For military, go to ukafg.co.uk/live-mil, switch to Downloads, press Export and choose CSV File or Excel File. UKAFG's other lists work the same way. Each becomes a receive-only zone; edit the zone name in the row. Lists over a month old are flagged." />
                             </StackPanel>
                             <Button x:Name="AddListsButton" Grid.Column="1" Content="Add Lists" Click="OnAddListsClicked" VerticalAlignment="Top" />
                             <Button x:Name="MoveUpButton" Grid.Column="2" Content="Up" Click="OnMoveUpClicked" VerticalAlignment="Top" />
@@ -162,12 +167,16 @@
                     <Border Background="#1a232c" CornerRadius="6" Padding="14">
                         <StackPanel Spacing="6">
                             <TextBlock Text="Loading it onto the radio" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" />
+                            <TextBlock FontSize="12" Foreground="#e0924a" TextWrapping="Wrap"
+                                       Text="Replaces every channel and zone on the radio with the ones in the file. Anything not in the file is deleted. Range presets and settings are left alone." />
                             <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
                                        Text="1. Open Ferrite Console and connect the cable, plugged straight into the PC (hubs can drop data)." />
                             <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
                                        Text="2. Open the .ferrite file. The channels load as unwritten changes; nothing is sent yet." />
                             <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
-                                       Text="3. Write to radio. Console backs up, shows the changes, writes, then reads back to check." />
+                                       Text="3. Press Write to radio. Console first saves a backup to your Downloads folder, which you can open there to put the radio back. It then lists the changes, writes them and checks." />
+                            <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
+                                       Text="To change what's inside a zone, use Channels &amp; Zones in Console after opening the file. Those edits stay in Console and on the radio, and your next export from here replaces them. To keep them, use File, Save as in Console." />
                             <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
                                        Text="On the radio: V/M for channels, left/right to pick a zone, SIDE2 to start and stop a scan; digits 0-9 add zones 1-10 while scanning." />
                         </StackPanel>

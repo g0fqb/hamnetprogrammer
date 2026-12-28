@@ -47,7 +47,7 @@ public sealed partial class ChannelsPage : Page
 
             cmd.CommandText = $"""
                 SELECT c.Id, c.ChannelNumber, c.Name, c.RxFrequencyHz, ct.Name, c.ColorCode, c.TimeSlot,
-                       (SELECT GROUP_CONCAT(z.Name, ', ') FROM ZoneChannels zc JOIN Zones z ON z.Id = zc.ZoneId WHERE zc.ChannelId = c.Id), c.Mode, c.TxFrequencyHz
+                       (SELECT GROUP_CONCAT(z.Name, ', ') FROM ZoneChannels zc JOIN Zones z ON z.Id = zc.ZoneId WHERE zc.ChannelId = c.Id), c.Mode, c.TxFrequencyHz, c.RxOnly
                 FROM Channels c
                 LEFT JOIN Contacts ct ON ct.Id = c.ContactId
                 {where}
@@ -75,7 +75,7 @@ public sealed partial class ChannelsPage : Page
                 rows.Add(new ChannelRow(
                     reader.GetInt64(0), reader.GetInt32(1), reader.GetString(2),
                     (reader.GetInt64(3) / 1_000_000.0).ToString("F5"),
-                    ChannelTypeFields.Shift(reader.GetInt64(3) / 1e6, reader.GetInt64(9) / 1e6) ?? "-", isDigital ? "Digital" : "Analogue",
+                    reader.GetInt64(10) != 0 ? "Rx only" : ChannelTypeFields.Shift(reader.GetInt64(3) / 1e6, reader.GetInt64(9) / 1e6) ?? "-", isDigital ? "Digital" : "Analogue",
                     isDigital ? talkGroup : "-", isDigital ? $"{colorCode}/{timeSlot}" : "-",
                     zones ?? "(not in any zone)", isOrphan ? OrphanedBrush : ZonesBrush));
             }

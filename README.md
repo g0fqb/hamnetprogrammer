@@ -67,8 +67,12 @@ Your codeplug stays on your PC. The app uses:
 If you press **Send Diagnostic Report** or **Contribute Memory Sample**, the file goes through the server
 to the author by email, and it includes a copy of what was in your radio.
 
+- **Ofcom's public licence register** for local business radio, with Get Local Business List on the Scanner page.
+  It is about 54 MB, only the entries near you are kept, and your location stays on your PC.
+
 **Airband and other scanner lists aren't included.** You can import your own, such as the lists UKAFG
-provides, on the Scanner and RT-950 Pro pages. They stay on your PC, so import a newer one when you
+provides, on the Scanner and RT-950 Pro pages. For military frequencies, go to
+[ukafg.co.uk/live-mil](https://ukafg.co.uk/live-mil/), switch to Downloads, press Export and choose CSV File or Excel File. They stay on your PC, so import a newer one when you
 want to update them.
 
 ## Other radios

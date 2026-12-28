@@ -4,8 +4,9 @@ using HamNetProgrammer.Core.Radios.Uniden;
 namespace HamNetProgrammer.Core.Import;
 
 /// <summary>
-/// Imports UKAFG's "UBC125XLT" scanner export (Frequency RAW,Modulation,Name/Alpha Tag) into
-/// Bc125Channel records ready to write to a BC125AT/UBC125XLT.
+/// Imports UKAFG downloads into Bc125Channel records ready to write to a BC125AT/UBC125XLT. Takes the "UBC125XLT"
+/// scanner export (Frequency RAW,Modulation,Name/Alpha Tag) and the plain "CSV File" ones, whose columns differ by list:
+/// Active Mil (Freq (Hz),User,Mode), Common (Frequency (Hz),Short Name,Mode) and Squawker (the same with no Mode).
 ///
 /// UKAFG's "RAW" frequency is already in the scanner's own 100Hz-unit wire encoding (e.g. 4595250
 /// = 459.525000MHz), and names already come pre-truncated to the scanner's 16-character limit - this
@@ -20,8 +21,10 @@ namespace HamNetProgrammer.Core.Import;
 /// </summary>
 public static class UkafgChannelCsvImporter
 {
-    public sealed record ImportResult(IReadOnlyList<Bc125Channel> Channels, IReadOnlyList<string> Warnings);
+    /// <param name="Details">For each channel, the list's fuller description of who or where it is, or empty.</param>
+    public sealed record ImportResult(IReadOnlyList<Bc125Channel> Channels, IReadOnlyList<string> Warnings, IReadOnlyList<string> Details);
 
+    /// <param name="forLibrary">Read every row, however many. The channels aren't for particular scanner slots, so they all get startIndex.</param>
     public static ImportResult Import(
         string csvPath,
         int startIndex = 1,
@@ -29,16 +32,18 @@ public static class UkafgChannelCsvImporter
         int defaultDelaySeconds = 2,
         int defaultToneCode = Bc125ToneCodes.None,
         bool defaultLockedOut = false,
-        bool defaultPriority = false)
+        bool defaultPriority = false,
+        bool forLibrary = false)
     {
         if (maxIndex is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(maxIndex), maxIndex, "maxIndex must be 1-500.");
         if (startIndex < 1 || startIndex > maxIndex) throw new ArgumentOutOfRangeException(nameof(startIndex), startIndex, "startIndex must be 1-maxIndex.");
 
-        var lines = ReadAllLinesSharingAccess(csvPath);
-        if (lines.Length == 0)
-            throw new InvalidOperationException("CSV file is empty.");
+        var lines = ExcelRows.IsExcel(csvPath) ? ExcelRows.Read(csvPath)
+            : ReadAllLinesSharingAccess(csvPath).Select(l => string.IsNullOrWhiteSpace(l) ? [] : SplitCsvLine(l)).ToList();
+        if (lines.Count == 0)
+            throw new InvalidOperationException("That file is empty.");
 
-        var header = SplitCsvLine(lines[0]);
+        var header = lines[0];
         var columnIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < header.Length; i++)
         {
@@ -47,24 +52,31 @@ public static class UkafgChannelCsvImporter
                 columnIndex[name] = i;
         }
 
-        foreach (var required in new[] { "Frequency RAW", "Modulation", "Name/Alpha Tag" })
-            if (!columnIndex.ContainsKey(required))
-                throw new InvalidOperationException(
-                    $"Expected a '{required}' column - this doesn't look like a UKAFG UBC125XLT export.");
+        string? First(params string[] names) => names.FirstOrDefault(columnIndex.ContainsKey);
+        var rawColumn = First("Frequency RAW");
+        var frequencyColumn = rawColumn ?? First("Freq (Hz)", "Frequency (Hz)");
+        // Common's "User" is an organisation, so Short Name comes first.
+        var nameColumn = First("Name/Alpha Tag", "Short Name", "User", "Company");
+        var modeColumn = First("Modulation", "Mode");
+        var detailColumn = First("Full Name", "Description", "Address");
+        if (frequencyColumn is null || nameColumn is null)
+            throw new InvalidOperationException(
+                "This isn't a frequency list from UKAFG that this app knows. On the UKAFG website press Export and choose CSV File or Excel File. For your own list, use Paste a List.");
 
         string Get(string[] fields, string column) =>
             columnIndex.TryGetValue(column, out var idx) && idx < fields.Length ? fields[idx].Trim() : "";
 
         var warnings = new List<string>();
         var channels = new List<Bc125Channel>();
+        var details = new List<string>();
         var index = startIndex;
         var nfmToAutoCount = 0;
+        var shortened = 0;
+        var otherModes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
-        for (var lineIndex = 1; lineIndex < lines.Length; lineIndex++)
+        for (var lineIndex = 1; lineIndex < lines.Count; lineIndex++)
         {
-            var line = lines[lineIndex];
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            var fields = SplitCsvLine(line);
+            var fields = lines[lineIndex];
             if (fields.Length < 2) continue;
 
             if (index > maxIndex)
@@ -73,15 +85,15 @@ public static class UkafgChannelCsvImporter
                 break;
             }
 
-            var rawText = Get(fields, "Frequency RAW");
+            var rawText = Get(fields, frequencyColumn);
             if (!long.TryParse(rawText, out var raw))
             {
                 warnings.Add($"Line {lineIndex + 1}: could not parse frequency '{rawText}', skipped.");
                 continue;
             }
-            var frequencyHz = raw * 100;
+            var frequencyHz = rawColumn is not null ? raw * 100 : (long)Math.Round(raw / 100.0) * 100; // the scanner stores 100 Hz steps
 
-            var modText = Get(fields, "Modulation");
+            var modText = modeColumn is null ? "Auto" : Get(fields, modeColumn);
             Bc125Modulation modulation;
             if (modText.Equals("NFM", StringComparison.OrdinalIgnoreCase))
             {
@@ -90,15 +102,15 @@ public static class UkafgChannelCsvImporter
             }
             else if (!Enum.TryParse(modText, ignoreCase: true, out modulation))
             {
-                warnings.Add($"Line {lineIndex + 1}: unrecognized modulation '{modText}', defaulted to Auto.");
+                otherModes[modText] = otherModes.GetValueOrDefault(modText) + 1;
                 modulation = Bc125Modulation.Auto;
             }
 
-            var name = Get(fields, "Name/Alpha Tag");
+            var name = Get(fields, nameColumn);
             if (name.Length > 16)
             {
-                warnings.Add($"Line {lineIndex + 1}: name '{name}' exceeds 16 chars, truncated.");
-                name = name[..16];
+                shortened++;
+                name = name[..16].TrimEnd();
             }
 
             try
@@ -116,7 +128,8 @@ public static class UkafgChannelCsvImporter
                 };
                 channel.Validate();
                 channels.Add(channel);
-                index++;
+                details.Add(detailColumn is null ? "" : Get(fields, detailColumn));
+                if (!forLibrary) index++;
             }
             catch (Exception ex) when (ex is ArgumentException or ArgumentOutOfRangeException)
             {
@@ -124,12 +137,14 @@ public static class UkafgChannelCsvImporter
             }
         }
 
+        foreach (var (mode, count) in otherModes)
+            warnings.Add($"{count} listed as '{mode}', which the scanner has no setting for, so they are set to Auto. It can't decode digital voice.");
+        if (shortened > 0) warnings.Add($"{shortened} name(s) shortened to the scanner's 16 letters.");
         if (nfmToAutoCount > 0)
             warnings.Add(
-                $"{nfmToAutoCount} channel(s) requested NFM - written as Auto (see class remarks: this scanner " +
-                "doesn't preserve NFM as distinct from Auto/FM over CIN).");
+                $"{nfmToAutoCount} listed as NFM are set to Auto, because the scanner doesn't keep NFM as a separate setting.");
 
-        return new ImportResult(channels, warnings);
+        return new ImportResult(channels, warnings, details);
     }
 
     private static string[] ReadAllLinesSharingAccess(string path)

@@ -50,6 +50,7 @@ public sealed partial class AtsMiniPage : Page
     {
         this.InitializeComponent();
         this.NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
+        RadioActivity.Changed += OnRadioActivityChanged; // the page is cached for the app's lifetime
         _uiQueue = DispatcherQueue.GetForCurrentThread();
         ModeComboBox.ItemsSource = ModeChoices.Select(c => c.Label).ToList();
         ModeComboBox.SelectedIndex = 0;
@@ -150,14 +151,15 @@ public sealed partial class AtsMiniPage : Page
         {
             var idle = !_operationInProgress;
             var (toWrite, toFree) = PendingChanges();
-            ReadButton.IsEnabled = idle;
+            var free = idle && !RadioActivity.IsOther(RadioName);
+            ReadButton.IsEnabled = free;
             RefreshPortsButton.IsEnabled = idle;
             OpenFileButton.IsEnabled = idle;
             SaveFileButton.IsEnabled = idle && _working.Count > 0;
             ApplyButton.IsEnabled = idle;
             NextFreeButton.IsEnabled = idle;
             RemoveButton.IsEnabled = idle && MemoryListView.SelectedItems.Count > 0;
-            WriteButton.IsEnabled = idle && _radioSnapshot is not null && (toWrite.Count > 0 || toFree.Count > 0);
+            WriteButton.IsEnabled = free && _radioSnapshot is not null && (toWrite.Count > 0 || toFree.Count > 0);
             WriteButton.Content = _radioSnapshot is null
                 ? "Write Changes to Radio"
                 : $"Write Changes to Radio ({toWrite.Count} set, {toFree.Count} freed)";
@@ -173,8 +175,26 @@ public sealed partial class AtsMiniPage : Page
         });
     }
 
+    private const string RadioName = "ATS-Mini";
+    private bool _waitingForOther;
+
+    private void OnRadioActivityChanged()
+    {
+        UpdateButtonStates();
+        var waiting = RadioActivity.IsOther(RadioName);
+        if (waiting == _waitingForOther) return;
+        _waitingForOther = waiting;
+        var text = waiting ? RadioActivity.WaitingText : "";
+        _uiQueue.TryEnqueue(() =>
+        {
+            OperationStatusText.Text = text;
+            OperationStatusText.Foreground = NeutralStatusBrush;
+        });
+    }
+
     private void SetBusy(bool busy, string status = "")
     {
+        RadioActivity.Set(RadioName, busy);
         _operationInProgress = busy;
         UpdateButtonStates();
         _uiQueue.TryEnqueue(() =>
@@ -223,7 +243,7 @@ public sealed partial class AtsMiniPage : Page
             ConnectionDot.Fill = connected ? ConnectedBrush : NotConnectedBrush;
             ConnectionStatusText.Text = text;
         });
-        AppShell.ActiveInstance?.SetConnectionStatus(connected, text);
+        AppShell.ActiveInstance?.SetConnectionStatus(RadioName, connected, text);
     }
 
     // ---- Read ----

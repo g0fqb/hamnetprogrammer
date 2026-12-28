@@ -18,6 +18,11 @@ public sealed record FerriteExportOptions
     public string? RepeaterListPath { get; init; }
     public bool IncludeSimplex { get; init; } = true;
     public bool IncludePmr446 { get; init; } = true;
+    /// <summary>The frequencies saved on the Scanner page, one receive-only zone per group.</summary>
+    public bool IncludeMine { get; init; } = true;
+    /// <summary>Airfields, aircraft and local businesses picked from the Scanner page's library, as receive-only zones.</summary>
+    public bool IncludeSuggested { get; init; }
+    public double SuggestedAirfieldMiles { get; init; } = 60;
     public List<FerriteListSource> Lists { get; init; } = [];
     public string? OutputDirectory { get; init; }
 
@@ -48,7 +53,8 @@ public static class FerriteExport
 {
     public const string RepeaterListUrl = "https://ukrepeater.net/csvcreate8.php";
 
-    public static FerriteExportPlan BuildPlan(FerriteExportOptions o)
+    public static FerriteExportPlan BuildPlan(FerriteExportOptions o, IReadOnlyList<Import.MyFrequency>? mine = null,
+        IReadOnlyList<Uniden.Bc125LibraryChannel>? library = null)
     {
         var zones = new List<FerriteZone>();
         var notes = new List<string>();
@@ -67,11 +73,34 @@ public static class FerriteExport
         if (o.IncludeSimplex) zones.Add(SimplexZone());
         if (o.IncludePmr446) zones.Add(Pmr446Zone());
 
+        // The user's own lists come before the picked zones: only the first ten zones have a scan key.
         foreach (var list in o.Lists)
         {
             var r = FrequencyListReader.ReadScannerList(list.Path);
             notes.AddRange(r.Notes.Select(n => $"{list.ZoneName}: {n}"));
             zones.Add(new(list.ZoneName, r.Channels));
+        }
+
+        if (o.IncludeMine && mine is { Count: > 0 })
+        {
+            var own = Planning.MyFrequencyZones.ToFerriteZones(mine);
+            notes.AddRange(own.Notes);
+            zones.AddRange(own.Zones);
+        }
+
+        if (o.IncludeSuggested && library is not null)
+        {
+            var here = LocatorToLatLon(o.Locator)
+                ?? throw new InvalidOperationException("Type your locator (e.g. IO93FD) so the app can work out what's near you.");
+            var options = new Uniden.ScannerSuggestion.Options(here.Lat, here.Lon, o.SuggestedAirfieldMiles, new HashSet<string>());
+            var sections = Uniden.ScannerSuggestion.Sections(library, options);
+            if (sections.Count == 0) notes.Add("Suggested: nothing in the Scanner page's library to pick from yet");
+            foreach (var section in sections)
+            {
+                var suggested = Planning.MyFrequencyZones.ToFerriteZones(section.Channels.Select(c => new Import.MyFrequency(c.Name, c.FrequencyHz, c.Modulation, section.Name, c.Notes)));
+                notes.AddRange(suggested.Notes);
+                zones.AddRange(suggested.Zones);
+            }
         }
 
         var plan = FerriteCodeplug.Plan(zones);

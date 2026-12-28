@@ -28,7 +28,7 @@ public static class FrequencyListReader
         int Col(params string[] names) => names.Select(n => Array.FindIndex(header, h => h.Equals(n, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(i => i >= 0, -1);
 
         int freqHz = Col("Freq (Hz)", "Frequency (Hz)"), freqRaw = Col("Frequency RAW");
-        int name = Col("User", "Short Name", "Name/Alpha Tag");
+        int name = Col("User", "Short Name", "Name/Alpha Tag", "Company");
         // Active Mil's "User" is the short tag; Common's "User" is an organisation, so prefer Short Name there.
         if (Col("Short Name") >= 0) name = Col("Short Name");
         int mode = Col("Mode", "Modulation");
@@ -123,7 +123,7 @@ public static class FrequencyListReader
         _ => null,
     };
 
-    private static bool IsAirband(long hz) => hz is >= 108_000_000 and < 137_000_000 or >= 225_000_000 and <= 400_000_000;
+    internal static bool IsAirband(long hz) => hz is >= 108_000_000 and < 137_000_000 or >= 225_000_000 and <= 400_000_000;
 
     private static bool TryMhz(string s, out long hz)
     {
@@ -145,6 +145,12 @@ public static class FrequencyListReader
 
     internal static (string[] Header, List<string[]> Rows) ReadCsv(string path)
     {
+        if (Import.ExcelRows.IsExcel(path))
+        {
+            var sheet = Import.ExcelRows.Read(path);
+            if (sheet.Count == 0) throw new InvalidOperationException($"{Path.GetFileName(path)} is empty");
+            return (sheet[0].Select(h => h.Trim()).ToArray(), sheet.Skip(1).Where(r => r.Any(c => c.Trim().Length > 0)).ToList());
+        }
         string text;
         using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
         using (var sr = new StreamReader(fs, Encoding.UTF8, detectEncodingFromByteOrderMarks: true))

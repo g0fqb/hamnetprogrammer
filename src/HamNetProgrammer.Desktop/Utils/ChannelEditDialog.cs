@@ -28,7 +28,7 @@ public static class ChannelEditDialog
         cmd.CommandText = """
             SELECT ChannelNumber, Name, Mode, RxFrequencyHz, TxFrequencyHz, Bandwidth, Power, AdmitCriteria,
                    ColorCode, TimeSlot, ContactId, RadioIdId, ScanListId, GroupListId, ToneMode, CtcssHz, RxCtcssHz,
-                   DcsCode, RxDcsCode, ExtraAttributesJson
+                   DcsCode, RxDcsCode, ExtraAttributesJson, RxOnly
             FROM Channels WHERE Id = $id;
             """;
         cmd.Parameters.Add(new SqliteParameter("$id", channelId));
@@ -60,6 +60,7 @@ public static class ChannelEditDialog
         var admitCombo = FormField.ClosedCombo(admitOptions, GetStr(7));
         var colorCodeCombo = FormField.ClosedCombo(Enumerable.Range(0, 16).Select(n => n.ToString()).ToList(), GetStr(8));
         var timeSlotCombo = FormField.ClosedCombo(["1", "2"], GetStr(9));
+        var rxOnlyBox = new CheckBox { Content = "Never transmit on this channel", IsChecked = reader.GetInt64(20) != 0 };
         var extraJson = reader.IsDBNull(19) ? null : reader.GetString(19);
 
         var contactId = GetLongOrNull(10);
@@ -90,6 +91,7 @@ public static class ChannelEditDialog
         form.Children.Add(digitalPanel);
         form.Children.Add(type.AnaloguePanel);
         form.Children.Add(FormField.Row("Tx Power", powerCombo, "Transmit power level."));
+        form.Children.Add(FormField.Row("Receive Only", rxOnlyBox, "Stops the transmit button working on this channel. For frequencies you only listen to."));
         // "Belongs to" was the wrong framing - this is a per-channel property (byte 27 of the
         // radio's own channel record: which list turns ON when you scan from THIS channel), not
         // membership in a list (that's ScanListChannels/GroupListContacts, managed on the Scan
@@ -213,7 +215,7 @@ public static class ChannelEditDialog
                 AdmitCriteria = $admit, ColorCode = $colorCode, TimeSlot = $timeSlot,
                 ContactId = $contactId, RadioIdId = $radioIdId, ScanListId = $scanListId, GroupListId = $groupListId,
                 ToneMode = $toneMode, CtcssHz = $ctcss, RxCtcssHz = $rxCtcss, DcsCode = $dcs, RxDcsCode = $rxDcs,
-                ExtraAttributesJson = $extraJson
+                ExtraAttributesJson = $extraJson, RxOnly = $rxOnly
             WHERE Id = $id;
             """;
         var admitSelected = admitCombo.SelectedItem as string;
@@ -237,6 +239,7 @@ public static class ChannelEditDialog
         updateCmd.Parameters.Add(new SqliteParameter("$dcs", (object?)type.Dcs ?? DBNull.Value));
         updateCmd.Parameters.Add(new SqliteParameter("$rxDcs", (object?)type.RxDcs ?? DBNull.Value));
         updateCmd.Parameters.Add(new SqliteParameter("$extraJson", (object?)updatedExtraJson ?? DBNull.Value));
+        updateCmd.Parameters.Add(new SqliteParameter("$rxOnly", rxOnlyBox.IsChecked == true ? 1L : 0L));
         updateCmd.Parameters.Add(new SqliteParameter("$id", channelId));
         updateCmd.ExecuteNonQuery();
 

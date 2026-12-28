@@ -37,6 +37,16 @@ public sealed record Bc125Channel
             throw new ArgumentOutOfRangeException(nameof(DelaySeconds), DelaySeconds, "Delay must be one of -10,-5,0,1,2,3,4,5.");
     }
 
+    // The scanner moves a frequency to its nearest tuning step: 400.002 comes back as 400.000.
+    private const long StepToleranceHz = 2_500;
+
+    /// <summary>True if this, read back from the scanner, is what was written. Auto comes back as the mode the scanner
+    /// chose for that band, and a frequency may have moved to the nearest step.</summary>
+    public bool IsReadbackOf(Bc125Channel written) =>
+        Name == written.Name
+        && Math.Abs(FrequencyHz - written.FrequencyHz) <= StepToleranceHz
+        && (written.Modulation == Bc125Modulation.Auto || Modulation == written.Modulation);
+
     /// <summary>Renders the CIN set-command body (without the leading "CIN," or trailing CR).</summary>
     public string ToCinFields() => string.Join(',',
         Index,

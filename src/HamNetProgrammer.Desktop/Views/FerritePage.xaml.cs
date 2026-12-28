@@ -41,6 +41,9 @@ public sealed partial class FerritePage : Page
         RadiusBox.ValueChanged += (_, _) => SaveSettings();
         SimplexCheck.Click += (_, _) => SaveSettings();
         PmrCheck.Click += (_, _) => SaveSettings();
+        MineCheck.Click += (_, _) => SaveSettings();
+        SuggestedCheck.Click += (_, _) => SaveSettings();
+        AirfieldMilesBox.ValueChanged += (_, _) => SaveSettings();
     }
 
     // ---- Row model ----
@@ -69,6 +72,9 @@ public sealed partial class FerritePage : Page
         RadiusBox.Value = o.RadiusKm;
         SimplexCheck.IsChecked = o.IncludeSimplex;
         PmrCheck.IsChecked = o.IncludePmr446;
+        MineCheck.IsChecked = o.IncludeMine;
+        SuggestedCheck.IsChecked = o.IncludeSuggested;
+        AirfieldMilesBox.Value = o.SuggestedAirfieldMiles;
         _repeaterPath = o.RepeaterListPath;
         if (!string.IsNullOrWhiteSpace(o.OutputDirectory)) _outputDir = o.OutputDirectory;
         _lists.Clear();
@@ -86,6 +92,9 @@ public sealed partial class FerritePage : Page
         RepeaterListPath = _repeaterPath,
         IncludeSimplex = SimplexCheck.IsChecked == true,
         IncludePmr446 = PmrCheck.IsChecked == true,
+        IncludeMine = MineCheck.IsChecked == true,
+        IncludeSuggested = SuggestedCheck.IsChecked == true,
+        SuggestedAirfieldMiles = double.IsNaN(AirfieldMilesBox.Value) ? 60 : AirfieldMilesBox.Value,
         Lists = _lists.Select(r => new FerriteListSource(FerriteCodeplug.MapName(r.ZoneName.Length > 0 ? r.ZoneName : "List"), r.Path)).ToList(),
         OutputDirectory = _outputDir,
     };
@@ -211,6 +220,7 @@ public sealed partial class FerritePage : Page
     {
         var picker = new Windows.Storage.Pickers.FileOpenPicker();
         picker.FileTypeFilter.Add(".csv");
+        if (multiple) picker.FileTypeFilter.Add(".xlsx"); // frequency lists; the repeater list is only ever CSV
         picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.Downloads;
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
         if (multiple)
@@ -255,7 +265,15 @@ public sealed partial class FerritePage : Page
         {
             var (plan, result) = await Task.Run(() =>
             {
-                var p = FerriteExport.BuildPlan(o);
+                List<HamNetProgrammer.Core.Import.MyFrequency> mine = [];
+                List<HamNetProgrammer.Core.Radios.Uniden.Bc125LibraryChannel>? all = null;
+                if (o.IncludeMine || o.IncludeSuggested)
+                {
+                    using var library = HamNetProgrammer.Core.Radios.Uniden.Bc125LibraryDatabase.OpenOrCreate(AppPaths.Bc125LibraryDbPath);
+                    if (o.IncludeMine) mine = HamNetProgrammer.Core.Radios.Uniden.Bc125LibraryDatabase.LoadMine(library);
+                    if (o.IncludeSuggested) all = HamNetProgrammer.Core.Radios.Uniden.Bc125LibraryDatabase.Search(library, null, null, null);
+                }
+                var p = FerriteExport.BuildPlan(o, mine, all);
                 return (p, export ? FerriteExport.Write(p, o.Callsign, _outputDir) : null);
             });
             ShowPlan(plan, result);
@@ -269,7 +287,7 @@ public sealed partial class FerritePage : Page
                 SetStatus($"Exported {plan.ChannelCount} channels in {plan.Zones.Count} zones to {Path.GetFileName(result.FerritePath)}.", GoodBrush);
             }
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or ArgumentException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or ArgumentException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
             SetStatus(ex.Message, ErrorBrush);
         }

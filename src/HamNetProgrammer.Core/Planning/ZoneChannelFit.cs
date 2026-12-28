@@ -155,10 +155,10 @@ public static class ZoneChannelFit
         var newId = Text("""
             INSERT INTO Channels
                 (ChannelNumber, Name, Mode, RxFrequencyHz, TxFrequencyHz, Bandwidth, Power, AdmitCriteria, ColorCode, TimeSlot,
-                 ContactId, RadioIdId, ScanListId, GroupListId, ToneMode, CtcssHz, RxCtcssHz, DcsCode, RxDcsCode)
+                 ContactId, RadioIdId, ScanListId, GroupListId, ToneMode, CtcssHz, RxCtcssHz, DcsCode, RxDcsCode, RxOnly)
             SELECT (SELECT MAX(ChannelNumber) + 1 FROM Channels), $name, Mode, RxFrequencyHz, TxFrequencyHz, Bandwidth, Power,
                  AdmitCriteria, ColorCode, TimeSlot, $contactId, RadioIdId, ScanListId, GroupListId, ToneMode, CtcssHz, RxCtcssHz,
-                 DcsCode, RxDcsCode
+                 DcsCode, RxDcsCode, RxOnly
             FROM Channels WHERE Id = $pattern;
             SELECT last_insert_rowid();
             """, ("$name", name), ("$contactId", source.ContactId!.Value), ("$pattern", pattern.Id));

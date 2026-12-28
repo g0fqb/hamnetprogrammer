@@ -28,7 +28,9 @@ public sealed record ChannelRecord(
     // duplex repeaters, while this project never set it - which was THE reason MMDVM hotspots never
     // decoded HamNetProgrammer-written channels (radio keys up, hotspot logs zero RF, all channels,
     // both hotspots). Sourced from the "DMR Mode" value in the imported RT Systems data.
-    bool ThroughMode = false);
+    bool ThroughMode = false,
+    // Byte 9 bit 5, per qdmr (AnytoneCodeplug::ChannelElement::Offset::rxOnly): PTT does nothing on this channel.
+    bool RxOnly = false);
 
 public static class ChannelRecordCodec
 {
@@ -50,6 +52,7 @@ public static class ChannelRecordCodec
         byte ct = 0;
         if (ch.CtcssEncodeHz is not null) ct |= 0b01 << 2;
         if (ch.CtcssDecodeHz is not null) ct |= 0b01;
+        if (ch.RxOnly) ct |= 1 << 5;
         bytes[9] = ct;
 
         bytes[10] = CtcssTones.IndexForTone(ch.CtcssEncodeHz);
@@ -140,7 +143,7 @@ public static class ChannelRecordCodec
             contactIndex, radioIdIndex,
             scanListIndex == 0xFF ? null : scanListIndex,
             groupListIndex == 0xFF ? null : groupListIndex,
-            name, ctcssEncode, ctcssDecode, throughMode);
+            name, ctcssEncode, ctcssDecode, throughMode, RxOnly: (ct & (1 << 5)) != 0);
     }
 
     private static void WriteUInt32LE(byte[] buffer, int offset, uint value)

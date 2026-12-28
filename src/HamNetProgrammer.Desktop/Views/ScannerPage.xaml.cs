@@ -3,6 +3,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using HamNetProgrammer.Core.Import;
 using HamNetProgrammer.Core.Radios.Uniden;
 using HamNetProgrammer.Desktop.Utils;
 
@@ -21,7 +22,12 @@ public sealed partial class ScannerPage : Page
     private static readonly SolidColorBrush EmptySlotBrush = new(Microsoft.UI.ColorHelper.FromArgb(255, 0x4a, 0x55, 0x60));
 
     private sealed record ChannelPreviewRow(int Index, string Name, string FrequencyMHz, string Modulation, string Status, SolidColorBrush StatusColor, SolidColorBrush NameColor);
-    private sealed record LibraryResultRow(long Id, string Name, long FrequencyHz, Bc125Modulation Modulation, string FrequencyMHz);
+    private sealed record LibraryResultRow(long Id, string Name, long FrequencyHz, Bc125Modulation Modulation, string FrequencyMHz, bool Mine, string Group, string Notes, bool Heard)
+    {
+        public string GroupText => Group.Length > 0 ? $"  {Group}" : "";
+        public string HeardText => Heard ? "  Heard" : "";
+        public string Details => string.Join("\n", new[] { Name, Group, Notes }.Where(t => t.Length > 0));
+    }
 
     private readonly DispatcherQueue _uiQueue;
     private readonly Microsoft.Data.Sqlite.SqliteConnection _libraryDb;
@@ -38,6 +44,9 @@ public sealed partial class ScannerPage : Page
     // because your local list moved on.
     private HashSet<int> _deviceSnapshotIndices = [];
 
+    // The Radio panel as last read from or written to the scanner, to tell whether it holds unsent changes.
+    private List<Bc125Channel> _lastSynced = [];
+
     private readonly PortListWatcher _portWatcher;
 
     public ScannerPage()
@@ -47,6 +56,7 @@ public sealed partial class ScannerPage : Page
         // silently dropping the imported/staged channel list, library connection, and any open
         // radio connection.
         this.NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
+        RadioActivity.Changed += OnRadioActivityChanged; // the page is cached for the app's lifetime
         _uiQueue = DispatcherQueue.GetForCurrentThread();
         _libraryDb = Bc125LibraryDatabase.OpenOrCreate(AppPaths.Bc125LibraryDbPath);
         _portWatcher = new PortListWatcher(this, PortComboBox, () => _operationInProgress, () => _connected);
@@ -86,25 +96,44 @@ public sealed partial class ScannerPage : Page
         {
             var enabled = !_operationInProgress;
             var pendingDeletes = _deviceSnapshotIndices.Except(_importedChannels.Select(c => c.Index)).Any();
-            ConnectButton.IsEnabled = enabled && !_connected;
-            DisconnectButton.IsEnabled = enabled && _connected;
-            SettingsButton.IsEnabled = enabled && _connected;
-            ReadFromScannerButton.IsEnabled = enabled && _connected;
+            var free = enabled && !RadioActivity.IsOther(RadioName);
+            ConnectButton.IsEnabled = free && !_connected;
+            DisconnectButton.IsEnabled = free && _connected;
+            SettingsButton.IsEnabled = free && _connected;
             RefreshButton.IsEnabled = enabled;
             ImportToLibraryButton.IsEnabled = enabled;
             LibrarySearchButton.IsEnabled = enabled;
+            AddMineButton.IsEnabled = PasteMineButton.IsEnabled = EditMineButton.IsEnabled = DeleteMineButton.IsEnabled = HeardButton.IsEnabled = SuggestButton.IsEnabled = SetGroupButton.IsEnabled = RemoveListButton.IsEnabled = OfcomButton.IsEnabled = enabled;
             AddSelectedToBankButton.IsEnabled = enabled;
             MoveSelectedButton.IsEnabled = enabled;
             RemoveSelectedButton.IsEnabled = enabled;
             LoadPresetButton.IsEnabled = enabled;
             SaveBankAsPresetButton.IsEnabled = enabled;
             DeletePresetButton.IsEnabled = enabled;
-            WriteButton.IsEnabled = enabled && _connected && (_importedChannels.Count > 0 || pendingDeletes);
+            WriteButton.IsEnabled = free && _connected && (_importedChannels.Count > 0 || pendingDeletes);
+        });
+    }
+
+    private const string RadioName = "scanner";
+    private bool _waitingForOther;
+
+    private void OnRadioActivityChanged()
+    {
+        UpdateButtonStates();
+        var waiting = RadioActivity.IsOther(RadioName);
+        if (waiting == _waitingForOther) return;
+        _waitingForOther = waiting;
+        var text = waiting ? RadioActivity.WaitingText : "";
+        _uiQueue.TryEnqueue(() =>
+        {
+            OperationStatusText.Text = text;
+            OperationStatusText.Foreground = NeutralStatusBrush;
         });
     }
 
     private void SetBusy(bool busy, string status = "")
     {
+        RadioActivity.Set(RadioName, busy);
         _operationInProgress = busy;
         UpdateButtonStates();
         _uiQueue.TryEnqueue(() =>
@@ -152,7 +181,7 @@ public sealed partial class ScannerPage : Page
             ConnectionDot.Fill = connected ? ConnectedBrush : NotConnectedBrush;
             ConnectionStatusText.Text = text;
         });
-        AppShell.ActiveInstance?.SetConnectionStatus(connected, text);
+        AppShell.ActiveInstance?.SetConnectionStatus(RadioName, connected, text);
     }
 
     private async void OnConnectClicked(object sender, RoutedEventArgs e)
@@ -183,13 +212,19 @@ public sealed partial class ScannerPage : Page
             Log($"Connected: {model} ({firmware}) on {port}. Scanner is now in Program Mode.");
             SetConnectionStatus(true, $"Connected: {model} on {port}");
             SetComplete(true, $"Connected to {model} on {port}.");
+
+            if (!_importedChannels.OrderBy(c => c.Index).SequenceEqual(_lastSynced.OrderBy(c => c.Index)) && !await ConfirmReplaceUnsentAsync())
+                Log("Kept your unsent list. The scanner's own channels were not loaded.");
+            else
+                await ReadFromScannerAsync(_radio!);
         }
         catch (Exception ex)
         {
             Log($"ERROR connecting: {ex.Message}");
+            // Also after a failed read: writing over a scanner whose channels were never seen could lose them.
+            await Task.Run(DisconnectRadio);
+            SetConnectionStatus(false, "Not connected.");
             SetComplete(false, ex.Message);
-            _radio?.Dispose();
-            _radio = null;
         }
         finally
         {
@@ -231,56 +266,62 @@ public sealed partial class ScannerPage : Page
         }
     }
 
-    private async void OnReadFromScannerClicked(object sender, RoutedEventArgs e)
+    private async Task<bool> ConfirmReplaceUnsentAsync() => await new ContentDialog
     {
-        if (_radio is null) return;
-        var radio = _radio;
+        Title = "Load the scanner's channels?",
+        Content = new TextBlock
+        {
+            Text = "The Radio list has changes you haven't written to the scanner. Loading replaces them.\n\nIf you keep your list, writing it replaces whatever is in the same channel numbers on the scanner.",
+            TextWrapping = TextWrapping.Wrap,
+        },
+        PrimaryButtonText = "Load from Scanner",
+        CloseButtonText = "Keep My List",
+        DefaultButton = ContentDialogButton.Close,
+        XamlRoot = this.XamlRoot,
+    }.ShowAsync() == ContentDialogResult.Primary;
 
-        if (_importedChannels.Count > 0)
-            Log("Reading from scanner - this replaces the Radio panel's current contents (anything not yet written is discarded).");
-
+    /// <summary>Fills the Radio panel with what is on the scanner. Runs as part of connecting, which handles any error.</summary>
+    private async Task ReadFromScannerAsync(Bc125Transport radio)
+    {
         SetBusy(true, "Reading channels from scanner...");
         Log("Reading all 500 channel slots (empty ones are skipped)...");
-        try
+        var read = await Task.Run(() =>
         {
-            var read = await Task.Run(() =>
+            var list = new List<Bc125Channel>();
+            for (var i = 1; i <= 500; i++)
             {
-                var list = new List<Bc125Channel>();
-                for (var i = 1; i <= 500; i++)
-                {
-                    var channel = radio.ReadChannel(i);
-                    if (!channel.IsEmpty) list.Add(channel);
-                    if (i % 25 == 0 || i == 500) SetProgress(i, 500, $"Reading channel {i}/500 ({list.Count} programmed so far)");
-                }
-                return list;
-            });
+                var channel = radio.ReadChannel(i);
+                if (!channel.IsEmpty) list.Add(channel);
+                if (i % 25 == 0 || i == 500) SetProgress(i, 500, $"Reading channel {i}/500 ({list.Count} programmed so far)");
+            }
+            return list;
+        });
 
-            _importedChannels = read;
-            _deviceSnapshotIndices = read.Select(c => c.Index).ToHashSet();
-            RefreshPreviewList();
+        _importedChannels = read;
+        _deviceSnapshotIndices = read.Select(c => c.Index).ToHashSet();
+        _lastSynced = [.. read];
+        RefreshPreviewList();
 
-            Log($"Read {read.Count} programmed channel(s) from the scanner, across {read.Select(c => Bc125Banks.GetBankNumber(c.Index)).Distinct().Count()} bank(s).");
-            SetComplete(true, $"Read {read.Count} channel(s) from the scanner.");
-        }
-        catch (Exception ex)
-        {
-            Log($"ERROR reading from scanner: {ex.Message}");
-            SetComplete(false, ex.Message);
-        }
-        finally
-        {
-            SetBusy(false);
-        }
+        Log($"Read {read.Count} programmed channel(s) from the scanner, across {read.Select(c => Bc125Banks.GetBankNumber(c.Index)).Distinct().Count()} bank(s).");
+        SetComplete(true, $"Read {read.Count} channel(s) from the scanner.");
     }
 
     private async void OnImportToLibraryClicked(object sender, RoutedEventArgs e)
     {
         var picker = new Windows.Storage.Pickers.FileOpenPicker();
         picker.FileTypeFilter.Add(".csv");
+        picker.FileTypeFilter.Add(".xlsx");
+        // Not read, but shown: a download saved in another format would otherwise just seem to be missing.
+        foreach (var other in new[] { ".xls", ".xml", ".txt" }) picker.FileTypeFilter.Add(other);
         picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.ComputerFolder;
         WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow));
         var file = await picker.PickSingleFileAsync();
         if (file is null) return;
+        if (file.FileType.ToLowerInvariant() is not (".csv" or ".xlsx"))
+        {
+            await ExplainAsync("Choose the CSV or Excel export", $"{file.Name} is a {file.FileType.TrimStart('.')} file, which this page can't read. On the UKAFG page press Export again and choose CSV File or Excel File, under General.");
+            return;
+        }
 
         Log($"Importing {file.Path} into the local library...");
         try
@@ -293,6 +334,7 @@ public sealed partial class ScannerPage : Page
         catch (Exception ex)
         {
             Log($"ERROR importing to library: {ex.Message}");
+            await ExplainAsync("That file wasn't imported", ex.Message);
         }
     }
 
@@ -310,10 +352,10 @@ public sealed partial class ScannerPage : Page
 
         try
         {
-            var results = Bc125LibraryDatabase.Search(_libraryDb, nameFilter, null, null);
+            var results = Bc125LibraryDatabase.Search(_libraryDb, nameFilter, null, null, mineOnly: MineOnlyCheckBox.IsChecked == true);
             var total = Bc125LibraryDatabase.Count(_libraryDb);
             LibraryResultsListView.ItemsSource = results
-                .Select(r => new LibraryResultRow(r.Id, r.Name, r.FrequencyHz, r.Modulation, (r.FrequencyHz / 1_000_000.0).ToString("0.000000")))
+                .Select(r => new LibraryResultRow(r.Id, r.Name, r.FrequencyHz, r.Modulation, (r.FrequencyHz / 1_000_000.0).ToString("0.000000"), r.Mine, r.Group, r.Notes, r.Heard))
                 .ToList();
             LibraryResultCountText.Text = results.Count == total
                 ? $"showing all {total}"
@@ -324,6 +366,213 @@ public sealed partial class ScannerPage : Page
             Log($"ERROR searching library: {ex.Message}");
         }
     }
+
+    // ---- My frequencies ----
+
+    private void OnMineOnlyClicked(object sender, RoutedEventArgs e) => RunLibrarySearch();
+
+    private async void OnAddMineClicked(object sender, RoutedEventArgs e)
+    {
+        var added = await MyFrequencyDialog.ShowEditAsync(this.XamlRoot, null);
+        if (added is not null) SaveMine([added]);
+    }
+
+    private async void OnPasteMineClicked(object sender, RoutedEventArgs e)
+    {
+        var pasted = await MyFrequencyDialog.ShowPasteAsync(this.XamlRoot);
+        if (pasted is { Count: > 0 }) SaveMine(pasted);
+    }
+
+    private void SaveMine(IReadOnlyList<MyFrequency> frequencies)
+    {
+        try
+        {
+            var ids = Bc125LibraryDatabase.AddMine(_libraryDb, frequencies).ToHashSet();
+            ShowMine(ids);
+            Log($"Saved {ids.Count} to My Frequencies. They are ticked in the library: pick a bank and press Add to Radio to use them.");
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            Log($"ERROR saving to My Frequencies: {ex.Message}");
+        }
+    }
+
+    // Shows the user's own frequencies with these ones ticked, ready to add to a bank.
+    private void ShowMine(HashSet<long> ids)
+    {
+        MineOnlyCheckBox.IsChecked = true;
+        LibrarySearchNameBox.Text = "";
+        RunLibrarySearch();
+        foreach (var row in LibraryResultsListView.Items.OfType<LibraryResultRow>().Where(r => ids.Contains(r.Id)).ToList())
+            LibraryResultsListView.SelectedItems.Add(row);
+    }
+
+    private async void OnEditMineClicked(object sender, RoutedEventArgs e)
+    {
+        var selected = LibraryResultsListView.SelectedItems.Cast<LibraryResultRow>().ToList();
+        if (selected.Count != 1)
+        {
+            await ExplainAsync("Edit a frequency", "Tick just the one you want to edit, then press Edit.");
+            return;
+        }
+        var row = selected[0];
+        if (!row.Mine)
+        {
+            await ExplainAsync("Not one of yours", $"{row.Name} came from an imported list, so it can't be edited. To keep your own version, press Add a Frequency.");
+            return;
+        }
+        var edited = await MyFrequencyDialog.ShowEditAsync(this.XamlRoot, new MyFrequency(row.Name, row.FrequencyHz, row.Modulation, row.Group, row.Notes));
+        if (edited is null) return;
+        try
+        {
+            if (!Bc125LibraryDatabase.UpdateMine(_libraryDb, row.Id, edited))
+            {
+                await ExplainAsync("Already in the library", $"There is already a {edited.Name} on that frequency, so nothing was changed.");
+                return;
+            }
+            RunLibrarySearch();
+            Log($"Changed {edited.Name}. If it is already on the scanner, add it to a bank again to update it there.");
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            Log($"ERROR changing the frequency: {ex.Message}");
+        }
+    }
+
+    private async void OnDeleteMineClicked(object sender, RoutedEventArgs e)
+    {
+        var mine = LibraryResultsListView.SelectedItems.Cast<LibraryResultRow>().Where(r => r.Mine).ToList();
+        if (mine.Count == 0)
+        {
+            await ExplainAsync("Delete frequencies", "Tick one or more of your own frequencies first. Ones from an imported list can't be deleted here.");
+            return;
+        }
+        var confirm = new ContentDialog
+        {
+            Title = mine.Count == 1 ? $"Delete {mine[0].Name}?" : $"Delete {mine.Count} of your frequencies?",
+            Content = "They go from the library only. Anything already on the scanner stays there.",
+            PrimaryButtonText = "Delete",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = this.XamlRoot,
+        };
+        if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+        try
+        {
+            Bc125LibraryDatabase.DeleteMine(_libraryDb, mine.Select(r => r.Id));
+            RunLibrarySearch();
+            Log($"Deleted {mine.Count} from My Frequencies.");
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            Log($"ERROR deleting: {ex.Message}");
+        }
+    }
+
+    private async void OnHeardClicked(object sender, RoutedEventArgs e)
+    {
+        var selected = LibraryResultsListView.SelectedItems.Cast<LibraryResultRow>().ToList();
+        if (selected.Count == 0)
+        {
+            await ExplainAsync("Mark as heard", "Tick the ones you've heard, then press Heard. Suggest for Me always keeps them.");
+            return;
+        }
+        var heard = selected.Any(r => !r.Heard); // only unmarks when every ticked row is marked already
+        try
+        {
+            Bc125LibraryDatabase.SetHeard(_libraryDb, selected.Select(r => r.Id), heard);
+            RunLibrarySearch();
+            Log(heard ? $"Marked {selected.Count} as heard." : $"{selected.Count} no longer marked as heard.");
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            Log($"ERROR marking as heard: {ex.Message}");
+        }
+    }
+
+    private async void OnSetGroupClicked(object sender, RoutedEventArgs e)
+    {
+        var selected = LibraryResultsListView.SelectedItems.Cast<LibraryResultRow>().ToList();
+        if (selected.Count == 0)
+        {
+            await ExplainAsync("Set a group", "Tick the ones you want first. To tick many at once, search for them and press Select All.");
+            return;
+        }
+        try
+        {
+            var existing = Bc125LibraryDatabase.Search(_libraryDb, null, null, null).Select(c => c.Group).Where(g => g.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(g => g, StringComparer.OrdinalIgnoreCase).ToList();
+            if (await LibraryListsDialog.ShowSetGroupAsync(this.XamlRoot, selected.Count, existing) is not { } group) return;
+            Bc125LibraryDatabase.SetGroup(_libraryDb, selected.Select(r => r.Id), group);
+            RunLibrarySearch();
+            Log(group.Length > 0 ? $"Put {selected.Count} in the group {group}." : $"Took {selected.Count} out of their group.");
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            Log($"ERROR setting the group: {ex.Message}");
+        }
+    }
+
+    private async void OnOfcomClicked(object sender, RoutedEventArgs e)
+    {
+        if (await OfcomDialog.ShowAsync(this.XamlRoot) is not { } found) return;
+        try
+        {
+            Bc125LibraryDatabase.ReplaceOfcom(_libraryDb, found);
+            RunLibrarySearch();
+            Log($"Found {found.Count} local business frequencies, the nearest {found[0].Miles:0.#} miles away. Suggest for Me now uses them. Source: Ofcom.");
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            Log($"ERROR saving the local business list: {ex.Message}");
+        }
+    }
+
+    private async void OnRemoveListClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var lists = Bc125LibraryDatabase.ListLists(_libraryDb);
+            if (lists.Count == 0)
+            {
+                await ExplainAsync("Remove a List", "The library is empty.");
+                return;
+            }
+            if (await LibraryListsDialog.ShowRemoveAsync(this.XamlRoot, lists) is not { } list) return;
+            var removed = Bc125LibraryDatabase.RemoveList(_libraryDb, list);
+            RunLibrarySearch();
+            Log($"Removed {list.Name} from the library ({removed} frequencies).");
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            Log($"ERROR removing the list: {ex.Message}");
+        }
+    }
+
+    private async void OnSuggestClicked(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var library = Bc125LibraryDatabase.Search(_libraryDb, null, null, null);
+            if (await SuggestChannelsDialog.ShowAsync(this.XamlRoot, library, _importedChannels, _connected) is not { } suggested) return;
+            var last = Bc125Banks.GetChannelRange(suggested.Banks).Last;
+            _importedChannels = [.. suggested.Channels, .. _importedChannels.Where(c => c.Index > last)];
+            RefreshPreviewList();
+            Log($"Put {suggested.Channels.Count} suggested channels in the Radio list. Change anything you like, then press Write to Scanner.");
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            Log($"ERROR making suggestions: {ex.Message}");
+        }
+    }
+
+    private async Task ExplainAsync(string title, string text) => await new ContentDialog
+    {
+        Title = title,
+        Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap },
+        CloseButtonText = "OK",
+        XamlRoot = this.XamlRoot,
+    }.ShowAsync();
 
     private void OnLibrarySelectAllClicked(object sender, RoutedEventArgs e) => LibraryResultsListView.SelectAll();
 
@@ -516,7 +765,7 @@ public sealed partial class ScannerPage : Page
         var pendingDeletes = _deviceSnapshotIndices.Except(_importedChannels.Select(c => c.Index)).Count();
         var bankCount = _importedChannels.Select(c => Bc125Banks.GetBankNumber(c.Index)).Distinct().Count();
         ImportSummaryText.Text = _importedChannels.Count == 0 && pendingDeletes == 0
-            ? "Press Read Channels from Scanner (left) to load what's actually on the radio, or add channels from the library."
+            ? "Press Connect (left) and the channels on your scanner appear here."
             : $"{_importedChannels.Count} channel(s) across {bankCount} bank(s)." +
               (pendingDeletes > 0 ? $" {pendingDeletes} slot(s) will be cleared on the scanner when you Write." : "");
         UpdateButtonStates();
@@ -528,7 +777,7 @@ public sealed partial class ScannerPage : Page
 
     private ChannelPreviewRow BuildRow(Bc125Channel ch)
     {
-        var onRadio = _deviceSnapshotIndices.Contains(ch.Index);
+        var onRadio = _lastSynced.Contains(ch); // the same channel, not just something in that slot
         return new ChannelPreviewRow(ch.Index, ch.Name, (ch.FrequencyHz / 1_000_000.0).ToString("0.000000"), ch.Modulation.ToString(),
             onRadio ? "on radio" : "new", onRadio ? OnRadioBrush : NewStatusBrush, NormalNameBrush);
     }
@@ -595,6 +844,7 @@ public sealed partial class ScannerPage : Page
         try
         {
             var mismatches = 0;
+            var readback = new List<Bc125Channel>();
             var op = 0;
             await Task.Run(() =>
             {
@@ -617,10 +867,8 @@ public sealed partial class ScannerPage : Page
                 {
                     var expected = channels[i];
                     var actual = radio.ReadChannel(expected.Index);
-                    var matches = actual.Name == expected.Name
-                        && actual.FrequencyHz == expected.FrequencyHz
-                        && actual.Modulation == expected.Modulation;
-                    if (!matches)
+                    readback.Add(actual);
+                    if (!actual.IsReadbackOf(expected))
                     {
                         mismatches++;
                         Log($"  MISMATCH #{expected.Index}: wrote '{expected.Name}' {expected.FrequencyHz / 1_000_000.0:0.000000}MHz {expected.Modulation}, " +
@@ -633,7 +881,10 @@ public sealed partial class ScannerPage : Page
 
             // The radio now matches _importedChannels exactly (writes verified, deletes sent) - this
             // becomes the new baseline so a subsequent edit/write cycle diffs against reality again.
-            _deviceSnapshotIndices = channels.Select(c => c.Index).ToHashSet();
+            // Show what the scanner actually holds, including the mode it chose for Auto.
+            _importedChannels = readback.Where(c => !c.IsEmpty).ToList();
+            _deviceSnapshotIndices = _importedChannels.Select(c => c.Index).ToHashSet();
+            _lastSynced = [.. _importedChannels];
             RefreshPreviewList();
 
             if (mismatches == 0)

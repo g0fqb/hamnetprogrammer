@@ -89,7 +89,8 @@ public static class CodeplugDatabase
             RxCtcssHz REAL NULL,
             DcsCode TEXT NULL,
             RxDcsCode TEXT NULL,
-            ExtraAttributesJson TEXT NULL
+            ExtraAttributesJson TEXT NULL,
+            RxOnly INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE IF NOT EXISTS ZoneChannels (
@@ -255,6 +256,7 @@ public static class CodeplugDatabase
         }
         MigrateColumns(connection, "ScanLists", ScanListMigrationColumns);
         MigrateColumns(connection, "Zones", ZoneMigrationColumns);
+        MigrateColumns(connection, "Channels", [("RxOnly", "INTEGER NOT NULL DEFAULT 0")]);
         MigrateColumns(connection, "RadioSettings", RadioSettingsMigrationColumns);
         MigrateColumns(connection, "Contacts", ContactsMigrationColumns);
         RepairScanListsOnce(connection);

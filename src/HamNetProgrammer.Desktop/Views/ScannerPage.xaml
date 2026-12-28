@@ -33,20 +33,31 @@
                                 <Button x:Name="DisconnectButton" Content="Disconnect" Click="OnDisconnectClicked" IsEnabled="False" />
                             </StackPanel>
                             <Button x:Name="SettingsButton" Content="Scanner Settings" Click="OnSettingsClicked" IsEnabled="False" HorizontalAlignment="Stretch" />
-                            <Button x:Name="ReadFromScannerButton" Content="Read Channels from Scanner" Click="OnReadFromScannerClicked" IsEnabled="False" HorizontalAlignment="Stretch"
-                                    ToolTipService.ToolTip="Reads all 500 channel slots and replaces the Radio panel with what's actually programmed right now - do this first if you're editing an existing setup rather than starting from a blank radio." />
                             <TextBlock FontSize="11" Foreground="#8896a0" TextWrapping="Wrap"
-                                       Text="The scanner shows 'Remote Mode' on its own display while connected - press Disconnect to return it to normal scanning." />
+                                       Text="Connect also loads the scanner's channels. It shows 'Remote Mode' while connected; press Disconnect to go back to scanning." />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="#1a232c" CornerRadius="6" Padding="14">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="My Frequencies" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" />
+                            <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
+                                       Text="Keep the ones you find yourself. They stay in the library, and tick 'Mine only' to see just those." />
+                            <Button x:Name="AddMineButton" Content="Add a Frequency" Click="OnAddMineClicked" HorizontalAlignment="Stretch" />
+                            <Button x:Name="PasteMineButton" Content="Paste a List" Click="OnPasteMineClicked" HorizontalAlignment="Stretch" />
                         </StackPanel>
                     </Border>
 
                     <Border Background="#1a232c" CornerRadius="6" Padding="14">
                         <StackPanel Spacing="8">
                             <TextBlock Text="Local Library" FontSize="14" FontWeight="SemiBold" Foreground="#dce6ea" />
-                            <TextBlock FontSize="12" Foreground="#8896a0" TextWrapping="Wrap"
-                                       Text="A UKAFG export usually covers a wide area - most of it won't be receivable wherever you actually are. Import into this persistent local cache first, search it down to what's relevant over on the right, then send just that to the radio panel and write when ready." />
-                            <Button x:Name="ImportToLibraryButton" Content="Import UKAFG CSV to Library" Click="OnImportToLibraryClicked" HorizontalAlignment="Stretch" />
-                            <TextBlock x:Name="LibraryCountText" FontSize="11" Foreground="#8896a0" />
+                            <TextBlock FontSize="12" Foreground="#dce6ea" TextWrapping="Wrap"
+                                       Text="On UKAFG's Live Mil page, switch to Downloads, press Export and choose CSV File or Excel File. Their other lists work the same way." />
+                            <HyperlinkButton Content="Open UKAFG Live Mil" NavigateUri="https://ukafg.co.uk/live-mil/" Padding="0" FontSize="12" />
+                            <Button x:Name="ImportToLibraryButton" Content="Import UKAFG File" Click="OnImportToLibraryClicked" HorizontalAlignment="Stretch" />
+                            <Button x:Name="OfcomButton" Content="Get Local Business List" Click="OnOfcomClicked" HorizontalAlignment="Stretch"
+                                    ToolTipService.ToolTip="Nearby business radio users from Ofcom's free public register. Get it again now and then to keep it current." />
+                            <Button x:Name="RemoveListButton" Content="Remove a List" Click="OnRemoveListClicked" HorizontalAlignment="Stretch" />
                         </StackPanel>
                     </Border>
 
@@ -83,6 +94,7 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
 
@@ -106,11 +118,23 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBox Grid.Column="0" x:Name="LibrarySearchNameBox" PlaceholderText="Name contains..." />
+                                <TextBox Grid.Column="0" x:Name="LibrarySearchNameBox" PlaceholderText="Name or group contains..." />
                                 <Button Grid.Column="1" x:Name="LibrarySearchButton" Content="Search" Click="OnLibrarySearchClicked" />
                             </Grid>
 
-                            <Grid Grid.Row="2">
+                            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="12,0,12,8">
+                                <CheckBox x:Name="MineOnlyCheckBox" Content="Mine only" MinWidth="0" Click="OnMineOnlyClicked" />
+                                <Button x:Name="EditMineButton" Content="Edit" FontSize="11" Padding="8,3" Click="OnEditMineClicked" />
+                                <Button x:Name="DeleteMineButton" Content="Delete" FontSize="11" Padding="8,3" Click="OnDeleteMineClicked" />
+                                <Button x:Name="HeardButton" Content="Heard" FontSize="11" Padding="8,3" Click="OnHeardClicked"
+                                        ToolTipService.ToolTip="Marks the ticked rows as heard here, so Suggest for Me always keeps them. Press again to unmark." />
+                                <Button x:Name="SetGroupButton" Content="Set Group" FontSize="11" Padding="8,3" Click="OnSetGroupClicked"
+                                        ToolTipService.ToolTip="Puts all the ticked rows in a group. Search or use Select All to tick many at once." />
+                                <Button x:Name="SuggestButton" Content="Suggest for Me" FontSize="11" Padding="8,3" Click="OnSuggestClicked" Background="#e0924a" Foreground="#10161d" FontWeight="SemiBold"
+                                        ToolTipService.ToolTip="Picks what you're likely to hear and arranges it in banks. Nothing is written until you press Write to Scanner." />
+                            </StackPanel>
+
+                            <Grid Grid.Row="3">
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
@@ -134,8 +158,8 @@
                                                     <ColumnDefinition Width="90" />
                                                     <ColumnDefinition Width="60" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="12" Foreground="#dce6ea"
-                                                           TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Name}" />
+                                                <TextBlock Grid.Column="0" FontSize="12" Foreground="#dce6ea"
+                                                           TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Details}"><Run Text="{Binding Name}" /><Run Text="{Binding GroupText}" Foreground="#6bb0b8" /><Run Text="{Binding HeardText}" Foreground="#e0924a" /></TextBlock>
                                                 <TextBlock Grid.Column="1" Text="{Binding FrequencyMHz}" FontFamily="Consolas" FontSize="11" Foreground="#dce6ea" />
                                                 <TextBlock Grid.Column="2" Text="{Binding Modulation}" FontSize="11" Foreground="#8896a0" />
                                             </Grid>
@@ -215,7 +239,7 @@
                             </Grid>
 
                             <TextBlock Grid.Row="2" x:Name="ImportSummaryText" FontSize="11" Foreground="#8896a0" TextWrapping="Wrap" Margin="12,0,12,8"
-                                       Text="Press Read Channels from Scanner (left) to load what's actually on the radio, or add channels from the library." />
+                                       Text="Press Connect (left) and the channels on your scanner appear here." />
 
                             <Grid Grid.Row="3">
                                 <Grid.RowDefinitions>

@@ -56,6 +56,7 @@ public class AppShell : Window
         if (this.AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.Maximize();
         AppIcon.Apply(this);
+        this.AppWindow.Closing += OnClosing;
 
         _uiQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
 
@@ -244,11 +245,40 @@ public class AppShell : Window
         catch { }
     }
 
-    public void SetConnectionStatus(bool connected, string text) => _uiQueue.TryEnqueue(() =>
+    private bool _closeAnyway;
+
+    // Stopping part-way through a write can leave a radio half programmed.
+    private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        _connectionDot.Fill = connected ? ConnectedBrush : NotConnectedBrush;
-        _connectionStatusText.Text = text;
+        if (_closeAnyway || RadioActivity.Current is not { } radio) return;
+        args.Cancel = true;
+        try
+        {
+            var choice = await new ContentDialog
+            {
+                Title = $"The {radio} is still being read or written",
+                Content = new TextBlock { Text = "Closing now could leave it half programmed. It's best to wait until it finishes.", TextWrapping = TextWrapping.Wrap },
+                PrimaryButtonText = "Close Anyway",
+                CloseButtonText = "Keep Waiting",
+                DefaultButton = ContentDialogButton.Close,
+                XamlRoot = _rootGrid.XamlRoot,
+            }.ShowAsync();
+            if (choice != ContentDialogResult.Primary) return;
+            _closeAnyway = true;
+            Close();
+        }
+        catch (System.Runtime.InteropServices.COMException) { } // another message is already showing; the app stays open
+    }
+
+    public void SetConnectionStatus(string radio, bool connected, string text) => _uiQueue.TryEnqueue(() =>
+    {
+        // More than one can be connected, so one going away mustn't hide another that's still there.
+        if (connected) _connectedRadios[radio] = text; else _connectedRadios.Remove(radio);
+        _connectionDot.Fill = _connectedRadios.Count > 0 ? ConnectedBrush : NotConnectedBrush;
+        _connectionStatusText.Text = _connectedRadios.Count > 0 ? string.Join("   |   ", _connectedRadios.Values) : text;
     });
+
+    private readonly SortedDictionary<string, string> _connectedRadios = [];
 
     /// <summary>A radio was confirmed but is currently mid drop-off/re-enumerate after its session
     /// ended - neither the green "connected" nor grey "not connected" state is accurate here.</summary>

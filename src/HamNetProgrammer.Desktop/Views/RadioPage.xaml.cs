@@ -51,6 +51,7 @@ public sealed partial class RadioPage : Page
         // to the wrong port after navigating away and back. Caching the instance means the
         // constructor (and RefreshPorts) only runs once per app session.
         this.NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;
+        RadioActivity.Changed += OnRadioActivityChanged; // the page is cached for the app's lifetime
         _uiQueue = DispatcherQueue.GetForCurrentThread();
         ShowDetailsCheckBox.IsChecked = File.Exists(AppPaths.ShowLogTickedPath);
         SelectSavedCallsignArea();
@@ -158,7 +159,7 @@ public sealed partial class RadioPage : Page
     {
         _uiQueue.TryEnqueue(() =>
         {
-            var enabled = !_operationInProgress && !_radioSettling;
+            var enabled = !_operationInProgress && !_radioSettling && !RadioActivity.IsOther(RadioName);
             TestConnectionButton.IsEnabled = enabled;
             AutoDetectButton.IsEnabled = enabled;
             WriteCodeplugButton.IsEnabled = enabled && _connected;
@@ -179,8 +180,26 @@ public sealed partial class RadioPage : Page
         });
     }
 
+    private const string RadioName = "AnyTone 878";
+    private bool _waitingForOther;
+
+    private void OnRadioActivityChanged()
+    {
+        UpdateButtonStates();
+        var waiting = RadioActivity.IsOther(RadioName);
+        if (waiting == _waitingForOther) return;
+        _waitingForOther = waiting;
+        var text = waiting ? RadioActivity.WaitingText : "";
+        _uiQueue.TryEnqueue(() =>
+        {
+            OperationStatusText.Text = text;
+            OperationStatusText.Foreground = NeutralStatusBrush;
+        });
+    }
+
     private void SetBusy(bool busy, string status = "")
     {
+        RadioActivity.Set(RadioName, busy);
         var starting = busy && !_operationInProgress;
         _operationInProgress = busy;
         UpdateButtonStates();
@@ -244,7 +263,7 @@ public sealed partial class RadioPage : Page
             ConnectionDot.Fill = connected ? ConnectedBrush : NotConnectedBrush;
             ConnectionStatusText.Text = text;
         });
-        AppShell.ActiveInstance?.SetConnectionStatus(connected, text);
+        AppShell.ActiveInstance?.SetConnectionStatus(RadioName, connected, text);
     }
 
     /// <summary>A radio has been confirmed, but the session that confirmed it just ended, so it's

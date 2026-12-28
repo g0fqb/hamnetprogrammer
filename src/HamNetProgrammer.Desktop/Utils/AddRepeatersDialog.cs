@@ -168,7 +168,9 @@ public static class AddRepeatersDialog
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return new Saved("", 45); }
     }
 
-    /// <summary>Remembers the locator given on the welcome screen. Ignored if it isn't one.</summary>
+    public static string SavedLocator() => LoadSaved().Locator;
+
+    /// <summary>Remembers the locator given on the welcome screen or in Suggest for Me. Ignored if it isn't one.</summary>
     public static void RememberLocator(string locator)
     {
         if (FerriteExport.LocatorToLatLon(locator) is not null) Save(LoadSaved() with { Locator = locator.Trim() });

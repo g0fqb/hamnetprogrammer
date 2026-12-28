@@ -91,6 +91,8 @@
                             ToolTipService.ToolTip="Add a channel that already exists elsewhere but isn't in this zone yet." />
                     <Button x:Name="AddRepeatersButton" Content="Add Repeaters" Click="OnAddRepeatersClicked"
                             ToolTipService.ToolTip="Find analogue and DMR repeaters near you and add them to this zone." />
+                    <Button x:Name="AddMyFrequenciesButton" Content="Add from Library" Click="OnAddMyFrequenciesClicked"
+                            ToolTipService.ToolTip="Add local businesses and your own frequencies from the Scanner page's library to this zone, as receive-only channels." />
                     <Button x:Name="MatchZonesButton" Content="Match Other Zones" Click="OnMatchZonesClicked"
                             ToolTipService.ToolTip="Add this zone's talkgroups to your other hotspots that carry the same set. Asks first, and never removes anything." />
                     <TextBlock x:Name="ChannelHintText" FontSize="11" Foreground="#8896a0" VerticalAlignment="Center"
